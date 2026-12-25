@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import pg from "pg";
+import { connectionOptions } from "../db/connection.mjs";
 
 const deploy = process.argv.includes("--deploy");
 const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || process.env.POSTGRES_URL;
@@ -13,7 +14,7 @@ if (!url) {
   if (deploy) { console.log("No DATABASE_URL: migrations skipped."); process.exit(0); }
   console.error("DATABASE_URL is not set"); process.exit(1);
 }
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client(connectionOptions(url));
 await client.connect();
 try {
   await client.query("SELECT pg_advisory_lock(726001)");

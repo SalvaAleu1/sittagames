@@ -1,6 +1,6 @@
 # Architecture
 
-Next.js (App Router, TypeScript) on Vercel, with Postgres on Neon. One codebase, one database, no other services.
+Next.js (App Router, TypeScript) on Vercel, with Postgres on Supabase (planned) or Neon. One codebase, one database, no other services.
 
 ```
 Browser ── /api/* ── src/lib/server/* ── Postgres

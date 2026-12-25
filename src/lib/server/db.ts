@@ -1,3 +1,4 @@
+import { connectionOptions } from "../../../db/connection.mjs";
 import { Pool, types, type PoolClient } from "pg";
 types.setTypeParser(20, (v) => Number(v)); // bigint; points stay far below 2^53
 
@@ -8,7 +9,7 @@ export const dbUrl = () => process.env.DATABASE_URL || process.env.POSTGRES_URL 
 export function pool(): Pool {
   if (!dbUrl()) throw new AppError(503, "The game server is not connected to its database yet.");
   if (!g.__pool) {
-    g.__pool = new Pool({ connectionString: dbUrl(), max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000 });
+    g.__pool = new Pool({ ...connectionOptions(dbUrl()), max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000 });
     g.__pool.on("error", (e) => console.error("idle db client", e.message));
   }
   return g.__pool;

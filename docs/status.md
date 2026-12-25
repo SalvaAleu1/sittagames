@@ -9,6 +9,7 @@
 
 ## Outstanding
 
+- Connect the database. Supabase was chosen on 25 December 2026, but the account is at its limit of 2 active free projects
 - Buy sittagames.com and connect it
 - A public contact address for account closure, suspension reviews and support
 - Legal review of the terms and privacy pages
