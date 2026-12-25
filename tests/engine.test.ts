@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { applyMove, applyRoll, forcedMove, HOME, legalMoves, newGame, suggestMove, trackSquare, type GameState, type Mode } from "@/lib/engine";
+import { dieFor, hashSeed, newSeed } from "@/lib/server/dice";
+
+const at = (a: number[], b: number[], over: Partial<GameState> = {}): GameState => ({ ...newGame("classic", 0), tokens: [a, b], ...over });
+
+describe("ludo rules", () => {
+  it("needs a six to leave base", () => {
+    const r = applyRoll(newGame("classic", 0), 5);
+    expect(r.state.turn).toBe(1);
+    expect(r.events[1]).toMatchObject({ t: "pass", why: "no-move" });
+    const six = applyRoll(newGame("classic", 0), 6).state;
+    const m = applyMove(six, 2).state;
+    expect(m.tokens[0]).toEqual([-1, -1, 0, -1]);
+    expect(m).toMatchObject({ turn: 0, phase: "roll" });
+  });
+  it("captures on an open square and gives another roll", () => {
+    // seat 1 at relative 30 is square 4; seat 0 moves 1 -> 4
+    const s = applyRoll(at([1, -1, -1, -1], [30, -1, -1, -1]), 3).state;
+    const m = applyMove(s, 0);
+    expect(m.state.tokens[1][0]).toBe(-1);
+    expect(m.state.turn).toBe(0);
+    expect(m.events[0]).toMatchObject({ captured: [0] });
+  });
+  it("does not capture on a safe square", () => {
+    const s = applyRoll(at([5, -1, -1, -1], [34, -1, -1, -1]), 3).state;
+    const m = applyMove(s, 0).state;
+    expect(trackSquare(0, 8)).toBe(trackSquare(1, 34));
+    expect(m.tokens[1][0]).toBe(34);
+    expect(m.turn).toBe(1);
+  });
+  it("needs an exact roll to reach home", () => {
+    expect(applyRoll(at([54, HOME, HOME, HOME], [-1, -1, -1, -1]), 3).state.turn).toBe(1);
+    const m = applyMove(applyRoll(at([54, HOME, HOME, HOME], [-1, -1, -1, -1]), 2).state, 0).state;
+    expect(m.winner).toBe(0);
+  });
+  it("ends the turn on a third six", () => {
+    let s = at([0, 0, 0, 0], [-1, -1, -1, -1]);
+    for (let i = 0; i < 2; i++) s = applyMove(applyRoll(s, 6).state, 0).state;
+    const r = applyRoll(s, 6);
+    expect(r.state.turn).toBe(1);
+    expect(r.state.tokens[0][0]).toBe(12);
+  });
+  it("rejects illegal moves and out-of-phase actions", () => {
+    const s = applyRoll(at([1, -1, -1, -1], [-1, -1, -1, -1]), 2).state;
+    expect(() => applyMove(s, 1)).toThrow();
+    expect(() => applyRoll(s, 2)).toThrow();
+    expect(() => applyRoll(newGame("quick", 0), 7)).toThrow();
+  });
+  it("only forces a move when there is no real choice", () => {
+    expect(forcedMove(applyRoll(newGame("classic", 0), 6).state)).toBe(0);
+    expect(forcedMove(applyRoll(newGame("quick", 0), 6).state)).toBe(null);
+    expect(forcedMove(applyRoll(newGame("quick", 0), 3).state)).toBe(0);
+  });
+  it("always finishes and never leaves the board, over 2,000 games", () => {
+    for (const mode of ["quick", "classic"] as Mode[]) {
+      let rolls = 0, first = 0;
+      for (let g = 0; g < 1000; g++) {
+        let s = newGame(mode, 0);
+        while (s.winner === null) {
+          s = applyRoll(s, 1 + Math.floor(Math.random() * 6)).state;
+          if (s.phase === "move") {
+            const legal = legalMoves(s);
+            s = applyMove(s, Math.random() < 0.5 ? suggestMove(s) : legal[Math.floor(Math.random() * legal.length)]).state;
+          }
+          for (const p of s.tokens.flat()) expect(p >= -1 && p <= HOME).toBe(true);
+          if (s.rolls > 5000) throw new Error("endless game");
+        }
+        rolls += s.rolls; if (s.winner === 0) first++;
+      }
+      console.log(mode, "average rolls", rolls / 1000, "first player wins", first / 10, "%");
+    }
+  });
+});
+
+describe("dice", () => {
+  it("is even over 60,000 rolls and repeatable from the seed", () => {
+    const seed = newSeed(), n = Array(7).fill(0);
+    for (let i = 0; i < 60000; i++) n[dieFor(seed, i)]++;
+    for (let d = 1; d <= 6; d++) expect(Math.abs(n[d] - 10000)).toBeLessThan(500);
+    expect(dieFor(seed, 7)).toBe(dieFor(seed, 7));
+    expect(hashSeed(seed)).toHaveLength(64);
+  });
+});

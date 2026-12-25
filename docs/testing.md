@@ -1,0 +1,12 @@
+# Testing
+
+```
+npm run typecheck
+TEST_DATABASE_URL=postgres://user@localhost/empty_db npm test
+```
+
+The database tests **erase the database they are given**. Never point them at production. Without `TEST_DATABASE_URL` only the rules and dice tests run.
+
+Covered: the rules, 2,000 random full games, dice evenness, accounts, ranked settlement, dice verification, double taps, outsiders, missing players, refunds, matchmaking under load, pair and device limits, ledger protections, tournaments of 3, 4, 5, 7 and 8 players, and admin actions.
+
+Before a release, also play one full match between two real phones on mobile data, switch one to airplane mode for 15 seconds during it, and check the replay.

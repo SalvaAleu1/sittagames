@@ -1,0 +1,32 @@
+# Status
+
+## Finished (25 December 2026)
+
+- Stage 1: accounts, ludo, matchmaking, turn clock, reconnection, points ledger, friend games, practice
+- Stage 2: leaderboards, tournaments, weekly Saturday Cup
+- Stage 3: anti-cheat flags, replays, dice check, admin panel, action log
+- Brand, icons and installable web app
+
+## Outstanding
+
+- Buy sittagames.com and connect it
+- A public contact address for account closure, suspension reviews and support
+- Legal review of the terms and privacy pages
+- Trademark check: "Sitta" is also a Gulf card game and appears in other apps, so always use "Sitta Ludo" for the game
+- Arabic and Juba Arabic translations
+- Notifications when a tournament match starts
+- Load testing before a public launch
+
+## Not started, on purpose
+
+Real money: deposits, withdrawals, cash prizes. It needs legal clearance and written payment-provider approval first.
+
+## Decisions
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2026-12-25 | Player against player with a table fee, not house betting | No betting risk for the company |
+| 2026-12-25 | Points only through stage 3 | Test demand before legal and financial risk |
+| 2026-12-25 | Keep the brand separate from Sawa Group | Gambling links could affect payment partners later |
+| 2026-12-25 | Vercel, Neon and polling | One free deployment, tolerant of weak networks |
+| 2026-12-25 | No house bots in ranked play | Trust. The practice computer is clearly labelled |

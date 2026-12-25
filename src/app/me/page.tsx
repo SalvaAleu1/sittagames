@@ -1,0 +1,27 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import { Recovery } from "@/components/AuthForm";
+import { Loading, Members, Problem, useAction, useMe } from "@/components/Shell";
+import { call, MODES, num, signed, when } from "@/lib/client";
+export default () => <Members why="Log in to see your games"><You /></Members>;
+function You() {
+  const { me, refresh } = useMe(), u = me!.user!, router = useRouter(), pw = useAction(), out = useAction(), [d, setD] = useState<any>(null), [error, setError] = useState(""), [code, setCode] = useState("");
+  useEffect(() => { call("profile").then(setD, (e) => setError(e.message)); }, []);
+  if (code) return <Recovery code={code} onDone={() => setCode("")} />;
+  return (
+    <>
+      <section className="panel"><h1>{u.username}</h1><dl className="facts"><div><dt>Rating</dt><dd>{u.rating}</dd></div><div><dt>Points</dt><dd>{num(u.balance)}</dd></div><div><dt>Won</dt><dd>{u.wins}</dd></div><div><dt>Lost</dt><dd>{u.losses}</dd></div></dl></section>
+      <Problem text={error} />
+      {!d ? !error && <Loading /> : <div className="cols" style={{ display: "grid", gap: "1rem" }}>
+        <section className="panel"><h2>Recent matches</h2>{d.history.length ? <div className="list">{d.history.map((m: any) => <Link key={m.id} href={`/replay/${m.id}`}><span>{m.status === "cancelled" ? "Cancelled" : m.won ? "Won" : "Lost"} against {m.opponent}<small>{MODES[m.mode as "quick"].name}, {m.kind === "ranked" ? "ranked" : m.kind === "friend" ? "friendly" : "tournament"}, {when(m.finished_at)}</small></span>{m.delta !== null && <span className={m.delta >= 0 ? "up" : "down"}>{signed(m.delta)}</span>}</Link>)}</div> : <p>No matches yet. <Link href="/play">Find an opponent</Link></p>}</section>
+        <section className="panel"><h2>Points</h2><ul className="list">{d.points.map((e: any) => <li key={e.id}><span>{e.memo ?? e.kind}<small>{when(e.created_at)}</small></span><span className={e.amount > 0 ? "up" : "down"}>{signed(e.amount)}</span></li>)}</ul></section></div>}
+      <section className="panel"><h2>Change password</h2><p className="soft">You will get a new recovery code and other devices will be logged out.</p>
+        <form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const form = e.currentTarget, f = new FormData(form); pw.run(async () => { const r = await call("auth/password", "POST", { current: f.get("current"), password: f.get("password") }); form.reset(); setCode(r.recovery); }); }}>
+          <input type="text" autoComplete="username" value={u.username} readOnly hidden />
+          <label className="field">Current password<input type="password" name="current" autoComplete="current-password" /></label><label className="field">New password<input type="password" name="password" autoComplete="new-password" /></label><Problem text={pw.error} /><button className="btn" disabled={pw.busy}>Change password</button></form></section>
+      <section><Problem text={out.error} /><button className="btn line" disabled={out.busy} onClick={() => out.run(async () => { await call("auth/logout", "POST"); await refresh(); router.push("/"); })}>Log out</button></section>
+    </>
+  );
+}
