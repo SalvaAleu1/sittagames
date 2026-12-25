@@ -9,7 +9,6 @@
 
 ## Outstanding
 
-- Connect the database. Supabase was chosen on 25 December 2026, but the account is at its limit of 2 active free projects
 - Buy sittagames.com and connect it
 - A public contact address for account closure, suspension reviews and support
 - Legal review of the terms and privacy pages
@@ -30,4 +29,5 @@ Real money: deposits, withdrawals, cash prizes. It needs legal clearance and wri
 | 2026-12-25 | Points only through stage 3 | Test demand before legal and financial risk |
 | 2026-12-25 | Keep the brand separate from Sawa Group | Gambling links could affect payment partners later |
 | 2026-12-25 | Vercel, Neon and polling | One free deployment, tolerant of weak networks |
+| 2026-12-25 | Neon rather than Supabase | The Supabase account is at its limit of 2 free projects, and Neon keeps Sitta separate |
 | 2026-12-25 | No house bots in ranked play | Trust. The practice computer is clearly labelled |

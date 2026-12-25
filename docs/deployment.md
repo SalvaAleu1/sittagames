@@ -3,8 +3,8 @@
 ## First time
 
 1. Create the database. Any Postgres 14 or newer works.
-   - **Supabase** (planned): create a project in Frankfurt (`eu-central-1`) and run `db/supabase-setup.sql` with a strong password. Set `DATABASE_URL` to the transaction pooler (port 6543) and `DATABASE_URL_UNPOOLED` to the session pooler (port 5432), both with the user `sitta_app.<project ref>`.
-   - **Neon**: in Vercel, open Storage, create the database in Frankfurt and connect it. Both variables are set for you.
+   - **Supabase** (alternative): create a project in Frankfurt (`eu-central-1`) and run `db/supabase-setup.sql` with a strong password. Set `DATABASE_URL` to the transaction pooler (port 6543) and `DATABASE_URL_UNPOOLED` to the session pooler (port 5432), both with the user `sitta_app.<project ref>`.
+   - **Neon** (in use since 25 December 2026): project `sittagames`, Frankfurt, database `sitta`, branch `production`. `DATABASE_URL` is the pooled address and `DATABASE_URL_UNPOOLED` the direct one, both with `sslmode=verify-full`, set for production only.
 2. Check the variables below, then redeploy. The build applies the database migrations.
 3. Open `/api/health`. It should say `{"ok":true}`.
 4. Create your own account, open `/admin` and enter `ADMIN_SETUP_KEY`. This works once.
