@@ -21,3 +21,9 @@ export function DieFace({ value }: { value: number }) {
     </svg>
   );
 }
+/** A plain football, drawn for Sitta. */
+export const Football = () => (
+  <svg viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true"><circle r="1" fill="#fff" stroke="#16142b" strokeWidth=".05" /><g fill="#16142b" stroke="#16142b" strokeWidth=".05" strokeLinejoin="round">
+    <path d="M0-.36.34-.11.21.29H-.21L-.34-.11Z" /><path d="M0-.36V-.68M.34-.11.65-.21M.21.29.4.55M-.21.29-.4.55M-.34-.11-.65-.21" fill="none" />
+    <path d="M-.3-.9A.95.95 0 0 1 .3-.9L0-.68Z" /><path d="M.77-.56A.95.95 0 0 1 .95.0L.65-.21Z" /><path d="M.78.55A.95.95 0 0 1 .3.9L.4.55Z" /><path d="M-.78.55A.95.95 0 0 0-.3.9L-.4.55Z" /><path d="M-.77-.56A.95.95 0 0 0-.95.0L-.65-.21Z" /></g></svg>
+);

@@ -12,3 +12,9 @@ export function dieFor(seed: string, roll: number): number {
     for (const b of hmac(seed, `roll:${roll}:${round}`)) if (b < 252) return (b % 6) + 1; // no modulo bias
 }
 export const firstSeat = (seed: string, players: number): Seat => hmac(seed, "first").readUInt32BE(0) % players;
+/** The shuffle for one hand of dominoes, repeatable from the seed. */
+export function deckFor(seed: string, hand: number): number[] {
+  const d = Array.from({ length: 28 }, (_, i) => i), bytes = Buffer.concat([0, 1, 2, 3].map((k) => hmac(seed, `deal:${hand}:${k}`)));
+  for (let i = 27; i > 0; i--) { const j = bytes.readUInt32BE((27 - i) * 4) % (i + 1); [d[i], d[j]] = [d[j], d[i]]; }
+  return d;
+}

@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Mode } from "../engine";
-import { COUNTDOWN_SECONDS, MAX_HOSTED, MAX_JOINED, RATED_PER_PAIR, SCHEDULE_DAYS, type Currency } from "../rules";
+import { COUNTDOWN_SECONDS, MAX_HOSTED, MAX_JOINED, RATED_PER_PAIR, SCHEDULE_DAYS, type Currency, type Game } from "../rules";
 import type { User } from "./auth";
 import { AppError, one, rows, tx, type Db } from "./db";
 import { canPlayCash } from "./cash";
@@ -14,7 +14,7 @@ import { activeMatch, createMatch } from "./matches";
  * when a round kicks off, once from everyone who is ready.
  */
 interface Room {
-  id: string; host: string; mode: Mode; seats: number; min_players: number; stake: number; currency: Currency; private: boolean; starts_at: Date;
+  id: string; game: Game; host: string; mode: Mode; seats: number; min_players: number; stake: number; currency: Currency; private: boolean; starts_at: Date;
   status: "open" | "playing" | "closed"; round: number; kickoff_at: Date | null; match_id: string | null;
 }
 interface Member { user_id: string; ready: boolean; seen_at: Date; joined_at: Date }
@@ -43,7 +43,7 @@ async function checkJoined(userId: string, db: Db) {
   if (n >= MAX_JOINED) throw new AppError(409, `You can hold a seat in ${MAX_JOINED} games at once. Leave one first.`);
 }
 
-export async function createRoom(user: User, r: { mode: Mode; seats: number; min: number; stake: number; currency?: Currency; startsAt?: string; private: boolean }) {
+export async function createRoom(user: User, r: { game?: Game; mode: Mode; seats: number; min: number; stake: number; currency?: Currency; startsAt?: string; private: boolean }) {
   const at = r.startsAt ? new Date(r.startsAt) : new Date();
   if (r.min > r.seats) throw new AppError(400, "The minimum cannot be more than the number of players.");
   if (at.getTime() < Date.now() - 120000) throw new AppError(400, "Choose a start time in the future.");
@@ -56,8 +56,8 @@ export async function createRoom(user: User, r: { mode: Mode; seats: number; min
     const { n } = await one("SELECT count(*)::int AS n FROM rooms WHERE host=$1 AND status<>'closed'", [user.id], db);
     if (n >= MAX_HOSTED) throw new AppError(409, `You can have ${MAX_HOSTED} games open at once. Close one first.`);
     await checkJoined(user.id, db);
-    const room = await one("INSERT INTO rooms (host,mode,seats,min_players,stake,private,starts_at,currency) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",
-      [user.id, r.mode, r.seats, r.min, r.stake, r.private, at, cur], db);
+    const room = await one("INSERT INTO rooms (host,mode,seats,min_players,stake,private,starts_at,currency,game) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+      [user.id, r.mode, r.seats, r.min, r.stake, r.private, at, cur, r.game ?? "ludo"], db);
     await db.query("INSERT INTO room_members (room_id,user_id) VALUES ($1,$2)", [room.id, user.id]);
     return { id: room.id as string };
   });
@@ -152,7 +152,7 @@ async function kickoff(id: string) {
     if (players.length < r.min_players) { await db.query("UPDATE rooms SET kickoff_at=NULL WHERE id=$1", [id]); return; }
     for (let i = players.length - 1; i > 0; i--) { const j = randomInt(i + 1); [players[i], players[j]] = [players[j], players[i]]; }
     const counted = !(await tooFamiliar(players, db));
-    const matchId = await createMatch(db, { kind: "room", mode: r.mode, players, stake: r.stake, currency: r.currency, counted, rated: counted && r.stake > 0, roomId: id, round: r.round + 1 });
+    const matchId = await createMatch(db, { kind: "room", game: r.game, mode: r.mode, players, stake: r.stake, currency: r.currency, counted, rated: r.game === "ludo" && counted && r.stake > 0, roomId: id, round: r.round + 1 });
     await db.query("UPDATE rooms SET status='playing', round=round+1, kickoff_at=NULL, match_id=$2 WHERE id=$1", [id, matchId]);
     await db.query("DELETE FROM room_members WHERE room_id=$1 AND user_id <> ALL($2) AND seen_at < now()-interval '1 minute'", [id, players]);
   });
@@ -175,7 +175,7 @@ export async function viewRoom(id: string, user: User | null) {
     r.match_id && user ? one("SELECT 1 FROM match_players WHERE match_id=$1 AND user_id=$2 AND out_at IS NULL", [r.match_id, user.id]) : undefined,
   ]);
   return {
-    id: r.id, mode: r.mode, seats: r.seats, min: r.min_players, stake: r.stake, currency: r.currency, private: r.private, startsAt: r.starts_at, status: r.status, round: r.round,
+    id: r.id, game: r.game, mode: r.mode, seats: r.seats, min: r.min_players, stake: r.stake, currency: r.currency, private: r.private, startsAt: r.starts_at, status: r.status, round: r.round,
     opensInMs: Math.max(0, r.starts_at.getTime() - Date.now()), kickoffInMs: r.kickoff_at ? Math.max(0, r.kickoff_at.getTime() - Date.now()) : null,
     host: list.find((m) => m.id === r.host)?.username ?? null, joined: !!user && list.some((m) => m.id === user.id), matchId: playing ? r.match_id : null,
     members: list.map((m) => ({ username: m.username as string, rating: m.rating as number, ready: m.ready as boolean, here: m.here as boolean, me: m.id === user?.id })),
@@ -184,23 +184,23 @@ export async function viewRoom(id: string, user: User | null) {
 }
 export type RoomView = Awaited<ReturnType<typeof viewRoom>>;
 
-export interface RoomCard { id: string; host: string; rating: number; mode: Mode; seats: number; min_players: number; stake: number; currency: Currency; starts_at: string; round: number; players: number }
+export interface RoomCard { id: string; game: Game; host: string; rating: number; mode: Mode; seats: number; min_players: number; stake: number; currency: Currency; starts_at: string; round: number; players: number }
 const PAGE = 30;
 /** Public games with a free seat, soonest first. Pages by position, so it stays fast with any number of games. */
-export async function listRooms(f: { seats?: number; max?: number; money?: "cash" | "points"; after?: string }, userId?: string) {
+export async function listRooms(f: { seats?: number; max?: number; money?: "cash" | "points"; game?: Game; after?: string }, userId?: string) {
   const [at, id] = f.after?.split("_") ?? [];
   if (f.after && (isNaN(+new Date(at)) || !/^[0-9a-f-]{36}$/.test(id ?? ""))) throw new AppError(400, "Request is not valid.");
-  const list = await rows<RoomCard>(`SELECT r.id,u.username AS host,u.rating,r.mode,r.seats,r.min_players,r.stake,r.currency,to_char(r.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS starts_at,r.round,c.n AS players
+  const list = await rows<RoomCard>(`SELECT r.id,r.game,u.username AS host,u.rating,r.mode,r.seats,r.min_players,r.stake,r.currency,to_char(r.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS starts_at,r.round,c.n AS players
     FROM rooms r JOIN users u ON u.id=r.host CROSS JOIN LATERAL (SELECT count(*)::int AS n, coalesce(bool_or(m.seen_at > now()-interval '30 seconds'),false) AS here, coalesce(bool_or(m.user_id=$1),false) AS mine
       FROM room_members m WHERE m.room_id=r.id AND ${HOLDS}) c
     WHERE r.status='open' AND NOT r.private AND (r.currency='points' OR EXISTS (SELECT 1 FROM cash_settings s WHERE s.open AND s.stage=r.currency))
-      AND ($6::text IS NULL OR (r.currency='points') = ($6='points')) AND c.n < r.seats AND NOT c.mine AND (c.here OR r.starts_at > now()-interval '2 minutes')
+      AND ($6::text IS NULL OR (r.currency='points') = ($6='points')) AND ($7::text IS NULL OR r.game=$7) AND c.n < r.seats AND NOT c.mine AND (c.here OR r.starts_at > now()-interval '2 minutes')
       AND ($2::int IS NULL OR r.seats=$2) AND ($3::int IS NULL OR r.stake<=$3) AND ($4::timestamptz IS NULL OR (r.starts_at,r.id) > ($4,$5::uuid))
-    ORDER BY r.starts_at, r.id LIMIT ${PAGE + 1}`, [userId ?? null, f.seats ?? null, f.max ?? null, at ?? null, id ?? null, f.money ?? null]);
+    ORDER BY r.starts_at, r.id LIMIT ${PAGE + 1}`, [userId ?? null, f.seats ?? null, f.max ?? null, at ?? null, id ?? null, f.money ?? null, f.game ?? null]);
   const more = list.length > PAGE, page = list.slice(0, PAGE), last = page.at(-1);
   return { rooms: page, next: more && last ? `${last.starts_at}_${last.id}` : null };
 }
-export const myRooms = (userId: string) => rows<RoomCard & { status: string; joined: true }>(`SELECT r.id,u.username AS host,u.rating,r.mode,r.seats,r.min_players,r.stake,r.currency,r.starts_at,r.round,r.status,
+export const myRooms = (userId: string) => rows<RoomCard & { status: string; joined: true }>(`SELECT r.id,r.game,u.username AS host,u.rating,r.mode,r.seats,r.min_players,r.stake,r.currency,r.starts_at,r.round,r.status,
     (SELECT count(*)::int FROM room_members x WHERE x.room_id=r.id) AS players
   FROM room_members m JOIN rooms r ON r.id=m.room_id JOIN users u ON u.id=r.host WHERE m.user_id=$1 AND r.status<>'closed' ORDER BY r.starts_at LIMIT ${MAX_JOINED}`, [userId]);
 

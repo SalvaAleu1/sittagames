@@ -265,7 +265,7 @@ run("server", () => {
     expect(pl.map((p) => p.user_id)).toEqual([first, rest[1], rest[0]]);
     expect(await Promise.all(rest.map((x: string) => bal({ id: x })))).toEqual([900, 900]);
     const ev = await rows("SELECT data FROM match_events WHERE match_id=$1", [id]);
-    for (const p of pl) expect(p.score).toBe(ev.filter((e) => m.ids[e.data.seat] === p.user_id).reduce((n, e) => n + pointsFor(e.data), 0));
+    for (const p of pl) expect(p.score).toBe(ev.filter((e) => m.ids[e.data.seat] === p.user_id).reduce((n, e) => n + pointsFor(e.data), p.user_id === rest[0] ? 0 : 4 - p.place));
     expect((await one("SELECT score FROM users WHERE id=$1", [first])).score).toBe(pl[0].score);
     expect((await P.leaderboard("week", first)).find((x) => x.me)!.score).toBe(pl[0].score);
     expect((await R.viewRoom(room, ps[0])).status).toBe("open");
@@ -287,6 +287,32 @@ run("server", () => {
     expect(m.rated).toBe(false);
     expect([await bal(a), await bal(b)]).toEqual([1000, 1000]);
     expect((await auth.userFromToken(a.token))!.rating).toBe(1000);
+  });
+
+  it("plays dominoes online, hides other hands, pays the winner and can be checked from the seed", async () => {
+    const D = await import("@/lib/dominoes"), { deckFor } = await import("@/lib/server/dice");
+    const ps = await Promise.all(Array.from({ length: 3 }, () => player())), room = await make(ps[0], { game: "dominoes", seats: 3, stake: 100 });
+    for (const p of ps.slice(1)) await R.joinRoom(p, room);
+    for (const p of ps) await R.setReady(p, room, true);
+    const id = (await kick(room, ps))!;
+    let m = await get(id);
+    const v = await M.viewMatch(id, ps.find((p) => p.id === m.ids[0])!, 0);
+    expect(v.state).toBeNull();
+    expect(v.dominoes!.hands).toEqual([m.state.hands[0], null, null]);
+    expect(v.dominoes!.stock).toBe(7);
+    expect(JSON.stringify(v)).not.toContain(m.seed);
+    expect(m.state.hands[1]).toEqual(deckFor(m.seed, 1).slice(7, 14));
+    await expect(M.act(m.ids[m.state.turn], id, { type: "play", tile: m.state.hands[(m.state.turn + 1) % 3][0], seq: 0 })).rejects.toThrow("does not fit");
+    for (let i = 0; i < 900 && m.status === "active"; i++) {
+      if (i === 3) { await late(id, 2); await M.viewMatch(id, ps.find((p) => p.id !== m.ids[m.state.turn])!, 0); }
+      else await M.act(m.ids[m.state.turn], id, { ...D.suggestDomino(m.state), seq: m.seq } as any);
+      m = await get(id);
+    }
+    expect(m).toMatchObject({ status: "finished", end_reason: "home", rated: false });
+    expect(m.state.scores[m.winner_seat]).toBeGreaterThanOrEqual(50);
+    expect((await Promise.all(ps.map(bal))).sort((a, b) => a - b)).toEqual([900, 900, 1170]);
+    expect((await P.leaderboard("week", ps[0].id, "dominoes")).length).toBeGreaterThan(0);
+    expect((await one("SELECT score FROM users WHERE id=$1", [ps[0].id])).score).toBe(0);
   });
 
   it("does not let a crowd overfill a game", async () => {

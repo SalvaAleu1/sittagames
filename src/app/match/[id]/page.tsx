@@ -4,13 +4,21 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PLACE, Standings, Table } from "@/components/Board";
 import { Loading, Members, Problem, useAction, useMe } from "@/components/Shell";
+import { DominoMatch } from "@/components/DominoMatch";
 import { usePlayback } from "@/components/usePlayback";
 import { ApiError, call, money, num, signed } from "@/lib/client";
 import { isPlaying, legalMoves } from "@/lib/engine";
 import { RATED_PER_PAIR, TURN_SECONDS } from "@/lib/rules";
 import type { MatchView } from "@/lib/server/matches";
 
-export default () => <Members why="Log in to open this match"><Match /></Members>;
+export default () => <Members why="Log in to open this game"><Pick /></Members>;
+/** Finds out which game this is, then hands over to it. */
+function Pick() {
+  const { id } = useParams<{ id: string }>(), [game, setGame] = useState(""), [error, setError] = useState("");
+  useEffect(() => { let on = true, t: ReturnType<typeof setTimeout>; const ask = () => call(`matches/${id}?since=1000000000`).then((v) => on && setGame(v.game), (e) => { if (!on) return; if (e.status >= 400 && e.status < 500) setError(e.message); else t = setTimeout(ask, 2000); }); ask(); return () => { on = false; clearTimeout(t); }; }, [id]);
+  if (error) return <div className="panel narrow"><h1>{error}</h1><Link className="btn" href="/">Back to games</Link></div>;
+  return !game ? <Loading /> : game === "dominoes" ? <DominoMatch id={id} /> : <Match />;
+}
 function Match() {
   const { id } = useParams<{ id: string }>(), { refresh } = useMe();
   const [view, setView] = useState<MatchView | null>(null), [clockAt, setClockAt] = useState(0), [offline, setOffline] = useState(false), [error, setError] = useState(""), [sending, setSending] = useState(false);
@@ -54,9 +62,9 @@ function Match() {
 
   const ended = view?.status === "finished" || view?.status === "cancelled";
   useEffect(() => { if (ended) refresh(); }, [ended, refresh]);
-  if (error) return <div className="panel narrow"><h1>{error}</h1><Link className="btn" href="/play">Back to play</Link></div>;
+  if (error) return <div className="panel narrow"><h1>{error}</h1><Link className="btn" href="/ludo">Back to play</Link></div>;
   if (!view) return <Loading />;
-  if (!view.state) return <div className="panel narrow"><h1>This game was closed</h1><Link className="btn red" href="/play">Back to play</Link></div>;
+  if (!view.state) return <div className="panel narrow"><h1>This game was closed</h1><Link className="btn red" href="/ludo">Back to play</Link></div>;
 
   const s = view.state, seat = view.seat ?? 0, over = view.status !== "active", gone = !over && view.seat !== null && !isPlaying(s, seat), mine1 = s.places.indexOf(seat) + 1, first = s.places[0], ready = !over && !board.busy && !sending;
   const mine = view.seat !== null && s.turn === view.seat, legal = ready && mine ? legalMoves(s) : [], canRoll = ready && mine && s.phase === "roll";
@@ -72,7 +80,7 @@ function Match() {
   const total = Math.max(view.clockMs ?? 0, TURN_SECONDS * 1000);
   const showOver = over && !board.busy;
   const status = offline ? "Connection lost. Reconnecting." : mine ? (s.phase === "roll" ? "Your turn. Roll the die." : "Choose a token to move.") : `${view.players[s.turn]?.username} is playing.`;
-  const home = view.tournamentId ? `/tournaments/${view.tournamentId}` : view.roomId ? `/room/${view.roomId}` : "/play";
+  const home = view.tournamentId ? `/tournaments/${view.tournamentId}` : view.roomId ? `/room/${view.roomId}` : "/ludo";
   return (
     <>
       <div className="gamebar"><span>{view.kind === "tournament" ? `Tournament, round ${view.round}` : view.stake ? `Round ${view.round ?? 1}, ${money(view.prize, view.currency)} to the winner` : `Round ${view.round ?? 1}, friendly`}</span>

@@ -16,6 +16,7 @@ export const SCHEDULE_DAYS = 14;
 export const COUNTDOWN_SECONDS = 10;
 export const MAX_HOSTED = 3;
 export const MAX_JOINED = 5;
+export type Game = "ludo" | "dominoes";
 export const feeFor = (stake: number, players = 2) => Math.floor((stake * players * FEE_PERCENT) / 100);
 export const prizeFor = (stake: number, players: number) => stake * players - feeFor(stake, players);
 /** Cash rules. Amounts are whole South Sudanese pounds. */

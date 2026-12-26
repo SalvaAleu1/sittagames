@@ -1,6 +1,6 @@
 import { AppError, one, rows, tx } from "./db";
 import { ISSUE, audit, post, userAccount } from "./ledger";
-import { DAILY_POINTS, MIN_GAMES_FOR_BOARD } from "../rules";
+import { DAILY_POINTS, MIN_GAMES_FOR_BOARD, type Game } from "../rules";
 import { activeMatch, sweepMatches } from "./matches";
 import { sweepRooms } from "./rooms";
 import { cashStatus, sweepCash } from "./cash";
@@ -26,7 +26,7 @@ export async function me(user: User) {
     activeMatch(user.id),
     one(`SELECT t.id,t.name,t.starts_at,t.status FROM tournaments t JOIN tournament_players p ON p.tournament_id=t.id
       WHERE p.user_id=$1 AND p.out_round IS NULL AND t.status IN ('open','running') ORDER BY t.starts_at LIMIT 1`, [user.id]),
-    one(`SELECT r.id,r.starts_at,r.stake,r.currency,(r.starts_at <= now()) AS open FROM room_members m JOIN rooms r ON r.id=m.room_id
+    one(`SELECT r.id,r.starts_at,r.stake,r.currency,r.game,(r.starts_at <= now()) AS open FROM room_members m JOIN rooms r ON r.id=m.room_id
       WHERE m.user_id=$1 AND r.status='open' AND r.starts_at < now()+interval '1 hour' ORDER BY r.starts_at LIMIT 1`, [user.id]),
     cashStatus(user.id),
   ]);
@@ -41,7 +41,7 @@ export async function claimDaily(user: User) {
 }
 export async function profile(user: User) {
   const [history, points] = await Promise.all([
-    rows(`SELECT m.id,m.kind,m.mode,m.stake,m.currency,m.fee,m.status,m.finished_at,(me.seat=m.winner_seat) AS won,me.delta,me.score,me.place,
+    rows(`SELECT m.id,m.game,m.kind,m.mode,m.stake,m.currency,m.fee,m.status,m.finished_at,(me.seat=m.winner_seat) AS won,me.delta,me.score,me.place,
         (SELECT string_agg(u.username, ', ' ORDER BY p.seat) FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id=m.id AND p.user_id<>$1) AS opponents
       FROM match_players me JOIN matches m ON m.id=me.match_id WHERE me.user_id=$1 AND m.status IN ('finished','cancelled') ORDER BY m.created_at DESC LIMIT 30`, [user.id]),
     rows(`SELECT e.id,t.kind,t.memo,e.amount,e.balance_after,t.created_at FROM ledger_entries e JOIN ledger_tx t ON t.id=e.tx_id
@@ -49,16 +49,16 @@ export async function profile(user: User) {
   ]);
   return { history, points };
 }
-export async function leaderboard(board: "week" | "rating", userId?: string) {
+export async function leaderboard(board: "week" | "rating", userId?: string, game: Game = "ludo") {
   const list = board === "rating"
     ? await rows(`SELECT id,username,rating,wins,ranked_games AS played, rank() OVER (ORDER BY rating DESC)::int AS place FROM users
         WHERE status='active' AND ranked_games >= ${MIN_GAMES_FOR_BOARD} ORDER BY rating DESC, username LIMIT 100`)
     : await rows(`WITH g AS (
           SELECT p.user_id AS id, p.seat=m.winner_seat AS won, p.score FROM matches m JOIN match_players p ON p.match_id=m.id
-          WHERE m.status='finished' AND m.counted AND m.finished_at >= date_trunc('week', now() AT TIME ZONE 'Africa/Juba') AT TIME ZONE 'Africa/Juba')
+          WHERE m.status='finished' AND m.game=$1 AND m.counted AND m.finished_at >= date_trunc('week', now() AT TIME ZONE 'Africa/Juba') AT TIME ZONE 'Africa/Juba')
         SELECT u.id,u.username,u.rating,sum(g.score)::int AS score,count(*) FILTER (WHERE won)::int AS wins,count(*)::int AS played,
           rank() OVER (ORDER BY sum(g.score) DESC)::int AS place
-        FROM g JOIN users u ON u.id=g.id WHERE u.status='active' GROUP BY u.id HAVING sum(g.score) > 0 ORDER BY place, username LIMIT 100`);
+        FROM g JOIN users u ON u.id=g.id WHERE u.status='active' GROUP BY u.id HAVING sum(g.score) > 0 ORDER BY place, username LIMIT 100`, [game]);
   return list.map(({ id, ...r }) => ({ ...r, me: id === userId }));
 }
 export async function listTournaments(userId?: string) {
@@ -138,6 +138,6 @@ export async function reviewFlag(admin: User, id: string, status: "dismissed" | 
   if (!f) throw new AppError(404, "That flag does not exist.");
   await log(admin, status === "confirmed" ? "Confirmed flag" : "Dismissed flag", `#${id}`, f.kind);
 }
-export const listMatches = (status: string) => rows(`SELECT m.id,m.kind,m.mode,m.stake,m.currency,m.status,m.end_reason,m.created_at,
+export const listMatches = (status: string) => rows(`SELECT m.id,m.game,m.kind,m.mode,m.stake,m.currency,m.status,m.end_reason,m.created_at,
     (SELECT json_agg(json_build_object('seat',p.seat,'name',u.username,'out',p.out_at IS NOT NULL) ORDER BY p.seat) FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id=m.id) AS players
   FROM matches m WHERE m.status=$1 ORDER BY m.created_at DESC LIMIT 50`, [status]);

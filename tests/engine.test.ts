@@ -47,6 +47,15 @@ describe("ludo rules", () => {
     expect(() => applyRoll(s, 2)).toThrow();
     expect(() => applyRoll(newGame("quick", 2, 0), 7)).toThrow();
   });
+  it("keeps two tokens of one colour off the same open square, but lets them share a safe one", () => {
+    let s = applyRoll(at([1, 4, -1, -1], [-1, -1, -1, -1]), 3).state;
+    expect(legalMoves(s)).toEqual([1]);
+    s = applyRoll(at([5, 8, -1, -1], [-1, -1, -1, -1]), 3).state;
+    expect(legalMoves(s)).toEqual([0, 1]);
+    expect(applyRoll(at([1, 4, HOME, HOME], [-1, -1, -1, -1]), 3).state.phase).toBe("move");
+    s = applyRoll(at([3, 9, -1, -1], [35, 33, -1, -1]), 6).state; // passing and joining others is allowed
+    expect(legalMoves(s)).toContain(1);
+  });
   it("only forces a move when there is no real choice", () => {
     expect(forcedMove(applyRoll(newGame("classic", 2, 0), 6).state)).toBe(0);
     expect(forcedMove(applyRoll(newGame("quick", 2, 0), 6).state)).toBe(null);
@@ -77,7 +86,7 @@ describe("ludo rules", () => {
     s = applyMove(applyRoll(s, 2).state, 0).state;
     expect(s.turn).toBe(2);
     s = applyMove(applyRoll(s, 1).state, 0).state;
-    expect(s).toMatchObject({ places: [0, 2, 1], winner: 0 });
+    expect(s).toMatchObject({ places: [0, 2, 1], winner: 0, scores: [10 + 3, 1, 10 + 2] });
   });
   it("skips finished players, and ranks those who leave last", () => {
     let s: GameState = { ...newGame("classic", 4, 0), tokens: [[55, HOME, HOME, HOME], [3, -1, -1, -1], [9, -1, -1, -1], [30, -1, -1, -1]] };
@@ -91,12 +100,12 @@ describe("ludo rules", () => {
     expect(ranking(s)).toEqual([0, 2, 1, 3]);
     expect(() => applyOut(s, 0, "left")).toThrow();
   });
-  it("counts points like offline ludo: 1 a step, 20 a capture, 50 a token home", () => {
+  it("counts points like offline ludo: 2 a hit, 10 a token home, and points for places", () => {
     expect(pointsFor({ t: "move", seat: 0, token: 0, from: -1, to: 0, captured: [] })).toBe(0);
-    expect(pointsFor({ t: "move", seat: 0, token: 0, from: 1, to: 4, captured: [[1, 0], [2, 1]] })).toBe(43);
-    expect(pointsFor({ t: "move", seat: 0, token: 0, from: 54, to: HOME, captured: [] })).toBe(52);
+    expect(pointsFor({ t: "move", seat: 0, token: 0, from: 1, to: 4, captured: [[1, 0], [2, 1]] })).toBe(4);
+    expect(pointsFor({ t: "move", seat: 0, token: 0, from: 54, to: HOME, captured: [] })).toBe(10);
     const s = applyMove(applyRoll(at([1, -1, -1, -1], [30, -1, -1, -1]), 3).state, 0).state;
-    expect(s.scores).toEqual([23, 0]);
+    expect(s.scores).toEqual([2, 0]);
   });
   it("still reads two-player matches stored before", () => {
     expect(upgradeState({ tokens: [[0], [1]] })).toMatchObject({ corners: [0, 2], out: [false, false] });
@@ -113,10 +122,11 @@ describe("ludo rules", () => {
             const legal = legalMoves(s);
             s = applyMove(s, Math.random() < 0.5 ? suggestMove(s) : legal[Math.floor(Math.random() * legal.length)]).state;
           }
+          for (const [c, row] of s.tokens.entries()) for (const p of row) if (row.filter((q) => q === p).length > 1 && trackSquare(s.corners[c], p) !== null && ![0, 8, 13, 21, 26, 34, 39, 47].includes(trackSquare(s.corners[c], p)!)) throw new Error("two of one colour on an open square");
           for (const p of s.tokens.flat()) if (p < -1 || p > HOME) throw new Error("off the board");
           if (s.rolls > 9000) throw new Error("endless game");
         }
-        if (new Set(s.places).size !== n || s.places[0] !== s.winner || s.scores[s.winner] < (mode === "quick" ? 2 : 4) * 106) throw new Error("bad result");
+        if (new Set(s.places).size !== n || s.places[0] !== s.winner || s.scores[s.winner] < (mode === "quick" ? 2 : 4) * 10 + n) throw new Error("bad result");
         rolls += s.rolls; wins[s.winner]++;
       }
       console.log(mode, n, "players, average rolls", Math.round(rolls / 400), "wins by seat", wins.join(" "));

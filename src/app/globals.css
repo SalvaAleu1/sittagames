@@ -134,3 +134,16 @@ body:has(main.game) .points { background: #fff; color: var(--ink); } body:has(ma
 main.game :focus-visible { outline-color: #fff; }
 .leaders td:nth-child(2) { overflow-wrap: anywhere; }
 @media (max-width: 25rem) { .leaders .extra { display: none; } .leaders th, .leaders td { padding-inline: .25rem; } }
+
+.games { display: grid; gap: .9rem; } .games a { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: 1.1rem; min-height: 9.5rem; padding: 1rem 1.25rem; border-radius: 16px; text-decoration: none; color: #fff; } .games svg { width: 100%; height: 7rem; } .games h1 { font-size: 2.3rem; font-weight: 800; }
+.g-ludo { background: #10255f; } .g-football { background: #0b6b34; } .g-dominoes { background: #5b1f2b; }
+.more { display: flex; gap: .6rem; flex-wrap: wrap; } .more a { flex: 1; text-align: center; background: var(--paper); border-radius: 10px; padding: .85rem; font-weight: 600; text-decoration: none; }
+@media (min-width: 52rem) { .games { grid-template-columns: repeat(3, 1fr); } .games a { grid-template-columns: 1fr; text-align: center; min-height: 20rem; align-content: center; } .games svg { height: 10rem; } }
+.bone { fill: #fbf7ea; stroke: #1d1a39; stroke-width: .05; } .spot { fill: #16142b; } .split-line { stroke: #8d8778; stroke-width: .045; } .pin { fill: #b08d3c; }
+.domino { width: 100%; max-width: 40rem; display: grid; gap: .5rem; } .others { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
+.seat2 { background: #fff; border-radius: 10px; padding: .4rem .6rem; min-width: 0; } .seat2.on { box-shadow: 0 0 0 3px var(--marigold); } .seat2.gone { opacity: .5; } .seat2 b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .seat2 .split { gap: .3rem; } .seat2 small { color: var(--soft); } .seat2 .clock i { background: var(--red); }
+.backs { display: flex; gap: 2px; align-items: center; margin: .25rem 0; font-size: .8rem; } .backs i { width: 7px; height: 15px; border-radius: 2px; background: #5b1f2b; } .backs span { margin-left: .3rem; }
+.felt { position: relative; background: #0b6b45; border: 6px solid #5b1f2b; border-radius: 14px; aspect-ratio: 1.05; max-height: 52dvh; width: 100%; } .felt svg { width: 100%; height: 100%; display: block; } .felt .tip .bone { stroke: var(--marigold); stroke-width: .11; }
+.stock, .hand-no { position: absolute; top: .35rem; color: #e6f5ec; font-size: .82rem; } .stock { right: .6rem; } .hand-no { left: .6rem; } .ends { position: absolute; inset: auto .5rem .5rem; display: flex; justify-content: space-between; }
+.rack { display: flex; flex-wrap: wrap; gap: .3rem; justify-content: center; min-height: 5.3rem; } .bone-btn { background: none; border: 0; padding: 0; width: 2.6rem; height: 5rem; opacity: .55; } .bone-btn svg { width: 100%; height: 100%; display: block; } .bone-btn.ok { opacity: 1; transform: translateY(-5px); } .bone-btn.picked { transform: translateY(-13px); } .bone-btn.ok .bone { stroke: var(--red); stroke-width: .09; }
+.standings.plain li { grid-template-columns: 2.4rem minmax(0, 1fr) auto; } main.game > .btn.big { width: 100%; max-width: 36rem; }

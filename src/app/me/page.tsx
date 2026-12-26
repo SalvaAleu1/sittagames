@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Recovery } from "@/components/AuthForm";
 import { Loading, Members, Problem, useAction, useMe } from "@/components/Shell";
 import { PLACE } from "@/components/Board";
-import { call, MODES, money, num, signed, when } from "@/lib/client";
+import { call, money, num, signed, when } from "@/lib/client";
 export default () => <Members why="Log in to see your games"><You /></Members>;
 function You() {
   const { me, refresh } = useMe(), u = me!.user!, router = useRouter(), pw = useAction(), out = useAction(), [d, setD] = useState<any>(null), [error, setError] = useState(""), [code, setCode] = useState("");
@@ -13,10 +13,10 @@ function You() {
   if (code) return <Recovery code={code} onDone={() => setCode("")} />;
   return (
     <>
-      <section className="panel"><h1>{u.username}</h1><dl className="facts"><div><dt>Points earned</dt><dd>{num(u.score)}</dd></div><div><dt>Rating</dt><dd>{u.rating}</dd></div><div><dt>Coins</dt><dd>{num(u.balance)}</dd></div><div><dt>Won</dt><dd>{u.wins}</dd></div><div><dt>Lost</dt><dd>{u.losses}</dd></div></dl></section>
+      <section className="panel"><h1>{u.username}</h1><dl className="facts"><div><dt>Ludo points</dt><dd>{num(u.score)}</dd></div><div><dt>Rating</dt><dd>{u.rating}</dd></div><div><dt>Coins</dt><dd>{num(u.balance)}</dd></div><div><dt>Won</dt><dd>{u.wins}</dd></div><div><dt>Lost</dt><dd>{u.losses}</dd></div></dl></section>
       <Problem text={error} />
       {!d ? !error && <Loading /> : <div className="cols" style={{ display: "grid", gap: "1rem" }}>
-        <section className="panel"><h2>Recent games</h2>{d.history.length ? <div className="list">{d.history.map((m: any) => <Link key={m.id} href={`/replay/${m.id}`}><span>{m.status === "cancelled" ? "Cancelled" : PLACE[m.place] ?? (m.won ? "Won" : "Lost")} against {m.opponents}<small>{MODES[m.mode as "quick"].name}, {m.kind === "tournament" ? "tournament" : m.stake ? `${money(m.stake, m.currency)} stake` : "friendly"}, {when(m.finished_at)}</small></span>{m.status !== "cancelled" && <span className="up">{num(m.score)} points{m.delta !== null && <small>Rating {signed(m.delta)}</small>}</span>}</Link>)}</div> : <p>No games yet. <Link href="/play">Find a game</Link></p>}</section>
+        <section className="panel"><h2>Recent games</h2>{d.history.length ? <div className="list">{d.history.map((m: any) => <Link key={m.id} href={m.game === "ludo" ? `/replay/${m.id}` : `/match/${m.id}`}><span>{m.status === "cancelled" ? "Cancelled" : PLACE[m.place] ?? (m.won ? "Won" : "Lost")} against {m.opponents}<small>{m.game === "ludo" ? "Ludo" : "Dominoes"}, {m.kind === "tournament" ? "tournament" : m.stake ? `${money(m.stake, m.currency)} stake` : "friendly"}, {when(m.finished_at)}</small></span>{m.status !== "cancelled" && <span className="up">{num(m.score)} points{m.delta !== null && <small>Rating {signed(m.delta)}</small>}</span>}</Link>)}</div> : <p>No games yet. <Link href="/">Find a game</Link></p>}</section>
         <section className="panel"><h2>Coins</h2><ul className="list">{d.points.map((e: any) => <li key={e.id}><span>{e.memo ?? e.kind}<small>{when(e.created_at)}</small></span><span className={e.amount > 0 ? "up" : "down"}>{signed(e.amount)}</span></li>)}</ul></section></div>}
       <section className="panel"><h2>Change password</h2><p className="soft">You will get a new recovery code and other devices will be logged out.</p>
         <form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const form = e.currentTarget, f = new FormData(form); pw.run(async () => { const r = await call("auth/password", "POST", { current: f.get("current"), password: f.get("password") }); form.reset(); setCode(r.recovery); }); }}>

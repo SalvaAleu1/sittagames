@@ -4,7 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loading, Problem, useAction, useMe } from "@/components/Shell";
 import { PawnPic } from "@/components/Seats";
-import { call, MODES, money, num, startsIn, when } from "@/lib/client";
+import { call, modeOf, money, num, startsIn, when } from "@/lib/client";
 import { prizeFor } from "@/lib/rules";
 import type { RoomView } from "@/lib/server/rooms";
 
@@ -32,18 +32,18 @@ export default function Room() {
     document.addEventListener("visibilitychange", back);
     return () => { on = false; clearTimeout(t); clearInterval(clock); document.removeEventListener("visibilitychange", back); };
   }, [id, take]);
-  if (!r) return error ? <div className="panel narrow"><h1>{error}</h1><Link className="btn" href="/play">Back to games</Link></div> : <Loading />;
+  if (!r) return error ? <div className="panel narrow"><h1>{error}</h1><Link className="btn" href="/">Back to games</Link></div> : <Loading />;
   const act = (action: string) => a.run(async () => { take(await call(`rooms/${id}`, "POST", { action })); refresh(); });
   const opens = Math.max(0, r.opensInMs - (now - got)), kick = r.kickoffInMs === null ? null : Math.max(0, r.kickoffInMs - (now - got));
   const mine = r.members.find((m) => m.me), ready = r.members.filter((m) => m.ready).length, closed = r.status === "closed", playing = r.status === "playing", free = r.seats - r.members.length, need = r.min - ready;
-  const share = () => { const link = `${location.origin}/room/${id}`; return { link, text: `Play ludo with me on Sitta. ${r.stake ? `${money(r.stake, r.currency)} a round` : "Friendly game"}, ${opens ? `starting ${when(r.startsAt)}` : "starting now"}: ${link}` }; };
+  const share = () => { const link = `${location.origin}/room/${id}`; return { link, text: `Play ${r.game} with me on Sitta. ${r.stake ? `${money(r.stake, r.currency)} a round` : "Friendly game"}, ${opens ? `starting ${when(r.startsAt)}` : "starting now"}: ${link}` }; };
   return (
     <div className="narrow" style={{ display: "grid", gap: "1rem" }}>
       <section className="panel">
         <h1>{r.stake ? `${money(r.stake, r.currency)} a round` : "Friendly game"}</h1>
         {r.currency === "TEST" && <p className="testing">Test money. It is not real and cannot be paid out.</p>}
-        <p className="soft">{r.stake > 0 && `Winner gets up to ${money(prizeFor(r.stake, r.seats), r.currency)}, after the 10% fee. `}{MODES[r.mode].name} game for {r.seats} players{r.min < r.seats ? `, can start with ${r.min}` : ""}.{r.private && " Only people with the link can find it."}</p>
-        {closed ? <><h2>This game has closed</h2><Link className="btn red" href="/play">Find another game</Link></>
+        <p className="soft">{r.stake > 0 && `Winner gets up to ${money(prizeFor(r.stake, r.seats), r.currency)}, after the 10% fee. `}{r.game === "ludo" ? "Ludo" : "Dominoes"}, {modeOf(r.game, r.mode).name.toLowerCase()} game for {r.seats} players{r.min < r.seats ? `, can start with ${r.min}` : ""}.{r.private && " Only people with the link can find it."}</p>
+        {closed ? <><h2>This game has closed</h2><Link className="btn red" href={`/${r.game}`}>Find another game</Link></>
           : playing ? <p role="status"><b>Round {r.round} is being played.</b> {mine ? "You can play the next one." : "You can join when it ends."}</p>
           : opens > 0 ? <div><p>Waiting room opens {startsIn(r.startsAt).toLowerCase()}</p><p className="timer" role="timer">{span(opens)}</p></div>
           : kick !== null ? <div role="status"><p>Round {r.round + 1} starts in</p><p className="timer">{Math.ceil(kick / 1000)}</p></div>
@@ -60,9 +60,9 @@ export default function Room() {
         <ul className="list waiting">{r.members.map((m, i) => <li key={m.username}><PawnPic corner={i} className="pawnpic" /><span className="name">{m.username}{m.me && " (you)"}<small>{m.rating}{m.username === r.host && ", host"}</small></span><span className={m.ready ? "up" : "soft"}>{m.ready ? "Ready" : opens > 0 ? "Seat taken" : m.here ? "Here" : "Not here yet"}</span></li>)}
           {Array.from({ length: Math.max(0, free) }, (_, i) => <li key={i}><span className="soft">Free seat</span></li>)}</ul>
         {free > 0 && <div className="row"><a className="btn" href="#" onClick={(e) => { e.preventDefault(); window.open(`https://wa.me/?text=${encodeURIComponent(share().text)}`, "_blank", "noopener"); }}>Invite on WhatsApp</a><button className="btn line" onClick={() => navigator.clipboard?.writeText(share().link).then(() => setCopied(true), () => {})}>{copied ? "Link copied" : "Copy link"}</button></div>}
-        {mine && <button className="link" disabled={a.busy} onClick={() => a.run(async () => { await call(`rooms/${id}`, "POST", { action: "leave" }); await refresh(); router.push("/play"); })}>{r.members.length === 1 ? "Close this game" : "Give up my seat"}</button>}
+        {mine && <button className="link" disabled={a.busy} onClick={() => a.run(async () => { await call(`rooms/${id}`, "POST", { action: "leave" }); await refresh(); router.push(`/${r.game}`); })}>{r.members.length === 1 ? "Close this game" : "Give up my seat"}</button>}
       </section>}
-      {r.past.length > 0 && <section className="panel"><h2>Rounds played</h2><div className="list">{r.past.map((p) => { const text = <><span>Round {p.round}<small>{p.winner ? `Won by ${p.winner}` : "Cancelled"}</small></span>{p.winner && p.prize > 0 && <span className="up">{num(p.prize)}</span>}</>; return me?.user ? <Link key={p.id} href={`/replay/${p.id}`}>{text}</Link> : <div key={p.id} className="split">{text}</div>; })}</div></section>}
+      {r.past.length > 0 && <section className="panel"><h2>Rounds played</h2><div className="list">{r.past.map((p) => { const text = <><span>Round {p.round}<small>{p.winner ? `Won by ${p.winner}` : "Cancelled"}</small></span>{p.winner && p.prize > 0 && <span className="up">{num(p.prize)}</span>}</>; return me?.user && r.game === "ludo" ? <Link key={p.id} href={`/replay/${p.id}`}>{text}</Link> : <div key={p.id} className="split">{text}</div>; })}</div></section>}
     </div>
   );
 }

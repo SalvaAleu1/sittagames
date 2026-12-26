@@ -12,7 +12,7 @@ function Counter() {
   const [v, setV] = useState<any>(null), [error, setError] = useState(""), [tab, setTab] = useState<(typeof TABS)[number]>("Serve");
   const load = useCallback(() => call("cash/agent").then((r) => { setV(r); setError(""); }, (e) => setError(e.message)), []);
   useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load(); }, 10000); return () => clearInterval(t); }, [load]);
-  if (!v) return error ? <section className="panel narrow"><h1>{error}</h1><Link className="btn" href="/play">Back to games</Link></section> : <Loading />;
+  if (!v) return error ? <section className="panel narrow"><h1>{error}</h1><Link className="btn" href="/">Back to games</Link></section> : <Loading />;
   const waiting = v.moves.filter((m: any) => m.status === "waiting" && m.kind === "float").length;
   return (
     <>

@@ -14,8 +14,11 @@ export const num = (n: number) => n.toLocaleString("en-GB");
 export const money = (n: number, cur: string = "points") => (cur === "points" ? `${num(n)} coins` : `${cur === "TEST" ? "Test SSP" : "SSP"} ${n < 0 ? "−" : ""}${num(Math.abs(n))}`);
 export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${num(Math.abs(n))}`;
 export const when = (d: string | Date) => new Date(d).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-export const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) ? n : "/play");
+export const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) ? n : "/");
 export const MODES = { classic: { name: "Full", about: "4 tokens, all in base" }, quick: { name: "Quick", about: "2 tokens, one already out" } } as const;
+const DOMINO_MODES = { classic: { name: "Full", about: "First to 100 points" }, quick: { name: "Quick", about: "First to 50 points" } } as const;
+export const modesOf = (game: string) => (game === "dominoes" ? DOMINO_MODES : MODES);
+export const modeOf = (game: string, mode: "quick" | "classic") => modesOf(game)[mode];
 /** "in 5 min", "tomorrow 19:00" and so on. */
 export function startsIn(d: string | Date) {
   const at = new Date(d), mins = Math.ceil((+at - Date.now()) / 60000);

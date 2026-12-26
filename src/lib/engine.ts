@@ -45,11 +45,11 @@ export type GameEvent =
 /** Square on the shared 52-square track, or null when not on it. */
 export const trackSquare = (corner: number, pos: number): number | null =>
   pos < 0 || pos > LAST_TRACK ? null : (pos + corner * 13) % TRACK;
-/** Points, as in offline ludo: one a step, more for a capture and for each token home. */
-export const STEP_POINTS = 1;
-export const CAPTURE_POINTS = 20;
-export const HOME_POINTS = 50;
-export const pointsFor = (e: GameEvent) => (e.t !== "move" ? 0 : (e.from < 0 ? 0 : (e.to - e.from) * STEP_POINTS) + e.captured.length * CAPTURE_POINTS + (e.to === HOME ? HOME_POINTS : 0));
+/** Points, as in offline ludo. Places add 4, 3, 2 and 1 with four players, 3, 2 and 1 with three, 2 and 1 with two. */
+export const CAPTURE_POINTS = 2;
+export const HOME_POINTS = 10;
+export const placePoints = (place: number, players: number) => players - place + 1;
+export const pointsFor = (e: GameEvent) => (e.t !== "move" ? 0 : e.captured.length * CAPTURE_POINTS + (e.to === HOME ? HOME_POINTS : 0));
 export const isSafeSquare = (sq: number) => SAFE.has(sq);
 const square = (s: GameState, seat: Seat, pos: number) => trackSquare(s.corners[seat], pos);
 
@@ -74,8 +74,14 @@ export function destination(pos: number, die: number): number | null {
 }
 export function legalMoves(s: GameState): number[] {
   if (s.phase !== "move" || s.die === null || s.winner !== null) return [];
-  const die = s.die;
-  return s.tokens[s.turn].flatMap((p, i) => (destination(p, die) === null ? [] : [i]));
+  const die = s.die, row = s.tokens[s.turn];
+  return row.flatMap((p, i) => {
+    const to = destination(p, die);
+    if (to === null) return [];
+    // Two tokens of one colour may share a square only where they are safe.
+    const sq = square(s, s.turn, to);
+    return sq !== null && !isSafeSquare(sq) && row.some((o, k) => k !== i && o === to) ? [] : [i];
+  });
 }
 const clone = (s: GameState): GameState => ({ ...s, tokens: s.tokens.map((r) => [...r]), missed: [...s.missed], out: [...s.out], left: [...s.left], places: [...s.places], scores: [...s.scores] });
 export const isPlaying = (s: GameState, seat: Seat) => !s.out[seat] && !s.places.includes(seat);
@@ -84,6 +90,7 @@ function closeIfOver(s: GameState) {
   const still = s.tokens.flatMap((_, i) => (isPlaying(s, i) ? [i] : []));
   if (still.length > 1) return false;
   s.places.push(...still);
+  s.places.forEach((seat, i) => { s.scores[seat] += placePoints(i + 1, s.tokens.length); });
   s.winner = s.places[0]; s.die = null;
   return true;
 }

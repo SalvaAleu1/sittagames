@@ -13,15 +13,15 @@ export interface Me {
 const Ctx = createContext<{ me: Me | null; error: string; refresh: () => Promise<void> }>({ me: null, error: "", refresh: async () => {} });
 export const useMe = () => useContext(Ctx);
 
-const TABS = [["/play", "Play"], ["/tournaments", "Tournaments"], ["/leaderboard", "Leaders"], ["/me", "You"]];
+const TABS = [["/", "Games"], ["/tournaments", "Tournaments"], ["/leaderboard", "Leaders"], ["/me", "You"]];
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [me, setMe] = useState<Me | null>(null), [error, setError] = useState("");
   const refresh = useCallback(async () => { try { setMe(await call("me")); setError(""); } catch (e: any) { setError(e.message); } }, []);
-  const inGame = path.startsWith("/match/") || path === "/practice", inRoom = path.startsWith("/room/");
+  const inGame = path.startsWith("/match/") || path === "/practice" || path === "/dominoes/practice" || path.startsWith("/football/play"), inRoom = path.startsWith("/room/");
   useEffect(() => { refresh(); }, [refresh, path]);
   const signedIn = !!me?.user, cash = me?.cash, hasWallet = !!cash && (cash.open || cash.wallet) && !cash.agent && me?.user?.role !== "admin";
-  const tabs = [...TABS.slice(0, 1), ...(cash?.agent ? [["/agent", "Counter"]] : me?.user?.role === "admin" ? [["/office", "Money"]] : hasWallet ? [["/wallet", "Wallet"]] : []), ["/tournaments", "Cups"], ...TABS.slice(2)];
+  const tabs = [...TABS.slice(0, 1), ...(cash?.agent ? [["/agent", "Counter"]] : me?.user?.role === "admin" ? [["/office", "Money"]] : hasWallet ? [["/wallet", "Wallet"]] : []), ...TABS.slice(2)];
   useEffect(() => {
     if (inGame || !signedIn) return;
     const t = setInterval(() => { if (!document.hidden) refresh(); }, 12000);
@@ -40,8 +40,8 @@ export function Shell({ children }: { children: ReactNode }) {
       {!inGame && !inRoom && !m && me?.room && <Link href={`/room/${me.room.id}`} className={`banner ${me.room.open ? "live" : ""}`}>{me.room.open ? <>Your game&apos;s waiting room is open. <b>Go in</b></> : `Your ${money(me.room.stake, me.room.currency)} game starts ${startsIn(me.room.starts_at).toLowerCase()}`}</Link>}
       {!inGame && !inRoom && !m && !me?.room?.open && me?.tournament && !path.startsWith("/tournaments/") && <Link href={`/tournaments/${me.tournament.id}`} className="banner">{me.tournament.status === "running" ? `${me.tournament.name} is running. Your next match will open here.` : `${me.tournament.name} starts ${when(me.tournament.starts_at)}`}</Link>}
       <main className={inGame ? "game" : ""}>{children}</main>
-      {!inGame && <footer><Link href="/rules">Rules</Link>{cash?.open && <Link href="/counters">Counters</Link>}<Link href="/fair-dice">Fair dice</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
-      {signedIn && !inGame && <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Main">{tabs.map(([h, t]) => <Link key={h} href={h} aria-current={path.startsWith(h) ? "page" : undefined}>{t}</Link>)}</nav>}
+      {!inGame && <footer>{cash?.open && <Link href="/counters">Counters</Link>}<Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
+      {signedIn && !inGame && <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Main">{tabs.map(([h, t]) => <Link key={h} href={h} aria-current={(h === "/" ? !["/wallet", "/agent", "/office", "/leaderboard", "/me", "/admin"].some((p) => path.startsWith(p)) : path.startsWith(h)) ? "page" : undefined}>{t}</Link>)}</nav>}
     </Ctx.Provider>
   );
 }

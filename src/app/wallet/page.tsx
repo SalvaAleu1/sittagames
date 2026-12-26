@@ -13,7 +13,7 @@ function Wallet() {
   if (!w) return error ? <Problem text={error} /> : <Loading />;
   const send = async (body: object) => { setW(await call("cash/wallet", "POST", body)); await refresh(); }, cur = w.stage, n = Number(amount), fee = withdrawFee(n);
   if (w.staff) return <section className="panel narrow"><h1>No cash wallet for staff</h1><p>Agent and admin accounts cannot hold or play for cash. Use a separate personal account.</p></section>;
-  if (!w.profile) return !w.open ? <section className="panel narrow"><h1>Cash games are closed</h1><p>Free games are open.</p><Link className="btn red" href="/play">Find a game</Link></section> : (
+  if (!w.profile) return !w.open ? <section className="panel narrow"><h1>Cash games are closed</h1><p>Free games are open.</p><Link className="btn red" href="/">Find a game</Link></section> : (
     <form className="panel narrow" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); a.run(() => send({ action: "open", name: f.get("name"), phone: f.get("phone"), adult: f.get("adult") === "on" })); }}>
       <h1>Open your cash wallet</h1><TestNote stage={cur} />
       <p>Bring your ID the first time you visit a counter. The agent checks that your name matches and that you are 18 or over.</p>

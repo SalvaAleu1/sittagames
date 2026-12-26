@@ -12,7 +12,7 @@ function Office() {
   const [d, setD] = useState<any>(null), [error, setError] = useState(""), [tab, setTab] = useState<(typeof TABS)[number]>("Overview");
   const load = useCallback(() => call("cash/office").then((r) => { setD(r); setError(""); }, (e) => setError(e.message)), []);
   useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load(); }, 5000); return () => clearInterval(t); }, [load]);
-  if (!d) return error ? <section className="panel narrow"><h1>{error}</h1><Link className="btn" href="/play">Back to games</Link></section> : <Loading />;
+  if (!d) return error ? <section className="panel narrow"><h1>{error}</h1><Link className="btn" href="/">Back to games</Link></section> : <Loading />;
   const send: Send = async (body) => setD(await call("cash/office", "POST", body)), P = { d, send };
   return <>
     <div className="head no-print"><h1>Money and agents</h1><span>{d.settings.open ? "Cash is open" : "Cash is closed"}{error && ". No connection"}</span></div>
