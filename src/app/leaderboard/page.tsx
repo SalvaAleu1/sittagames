@@ -11,7 +11,7 @@ export default function Leaders() {
       <div className="choices">{([["week", "This week", "Points since Monday"], ["rating", "Rating", `After ${MIN_GAMES_FOR_BOARD} ranked games`]] as const).map(([k, t, d]) => <button key={k} aria-pressed={board === k} onClick={() => setBoard(k)}><b>{t}</b><span>{d}</span></button>)}</div>
       <Problem text={error} />
       {!list ? !error && <Loading /> : !list.length ? <p>{board === "week" ? "No points yet this week. Play a game to take the top spot." : `Nobody has played ${MIN_GAMES_FOR_BOARD} ranked games yet.`}</p>
-        : <table><thead><tr><th className="l">Place</th><th className="l">Player</th><th>{board === "week" ? "Points" : "Rating"}</th><th>Won</th><th>Played</th></tr></thead><tbody>{list.map((p) => <tr key={p.username} className={p.me ? "me" : ""}><td className="l">{p.place}</td><td className="l">{p.username}</td><td>{num(board === "week" ? p.score : p.rating)}</td><td>{p.wins}</td><td>{p.played}</td></tr>)}</tbody></table>}
+        : <table className="leaders"><thead><tr><th className="l">Place</th><th className="l">Player</th><th>{board === "week" ? "Points" : "Rating"}</th><th className="extra">Won</th><th>Played</th></tr></thead><tbody>{list.map((p) => <tr key={p.username} className={p.me ? "me" : ""}><td className="l">{p.place}</td><td className="l">{p.username}</td><td>{num(board === "week" ? p.score : p.rating)}</td><td className="extra">{p.wins}</td><td>{p.played}</td></tr>)}</tbody></table>}
     </section>
   );
 }
