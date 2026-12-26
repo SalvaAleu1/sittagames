@@ -6,6 +6,7 @@
 - Stage 2: leaderboards, tournaments, weekly Saturday Cup
 - Stage 3: anti-cheat flags, replays, dice check, admin panel, action log
 - Brand, icons and installable web app
+- 26 December 2026: classic four-colour board with pawns; games for 2, 3 or 4 players; scheduled games with waiting rooms, free stakes and unlimited rounds
 
 ## Outstanding
 
@@ -14,7 +15,7 @@
 - Legal review of the terms and privacy pages
 - Trademark check: "Sitta" is also a Gulf card game and appears in other apps, so always use "Sitta Ludo" for the game
 - Arabic and Juba Arabic translations
-- Notifications when a tournament match starts
+- Notifications when a scheduled game or tournament match starts
 - Load testing before a public launch
 
 ## Not started, on purpose
@@ -30,4 +31,7 @@ Real money: deposits, withdrawals, cash prizes. It needs legal clearance and wri
 | 2026-12-25 | Keep the brand separate from Sawa Group | Gambling links could affect payment partners later |
 | 2026-12-25 | Vercel, Neon and polling | One free deployment, tolerant of weak networks |
 | 2026-12-25 | Neon rather than Supabase | The Supabase account is at its limit of 2 free projects, and Neon keeps Sitta separate |
+| 2026-12-26 | Scheduled games replace the "Find opponent" queue and friend codes | One list keeps a small community together instead of splitting it three ways |
+| 2026-12-26 | Winner takes the pot; a round ends when the first player is home | Clear for stakes, and keeps four-player rounds from dragging on |
+| 2026-12-26 | Only the first 5 rounds a day between a pair are rated | Unlimited rounds would otherwise let friends farm the leaderboard |
 | 2026-12-25 | No house bots in ranked play | Trust. The practice computer is clearly labelled |

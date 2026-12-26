@@ -1,91 +1,112 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { HOME, LAST_TRACK, isSafeSquare, trackSquare, type Seat } from "@/lib/engine";
 import { DieFace } from "./Brand";
 
-/** Grid cells of the 52-square track, starting at seat 0's start square (bottom left). */
+/** Grid cells of the 52-square track, clockwise from the bottom-left (green) start square. */
 const PATH: [number, number][] = [];
 const line = (x: number, y: number, dx: number, dy: number, n: number) => { for (let i = 0; i < n; i++) PATH.push([x + dx * i, y + dy * i]); };
 line(6, 13, 0, -1, 5); line(5, 8, -1, 0, 6); line(0, 7, 0, 0, 1); line(0, 6, 1, 0, 6); line(6, 5, 0, -1, 6); line(7, 0, 0, 0, 1); line(8, 0, 0, 1, 6);
 line(9, 6, 1, 0, 6); line(14, 7, 0, 0, 1); line(14, 8, -1, 0, 6); line(8, 9, 0, 1, 6); line(7, 14, 0, 0, 1); line(6, 14, 0, 0, 1);
 
-const BASE: [number, number][] = [[1.75, 10.75], [3.25, 10.75], [1.75, 12.25], [3.25, 12.25]];
-/** Centre point of a token in board units, seen from seat 0's side. */
-function spot(seat: Seat, pos: number, i: number, count: number): [number, number] {
-  let x, y;
-  if (pos === -1) [x, y] = [BASE[i][0] + 0.5, BASE[i][1] + (count === 2 ? 1.25 : 0.5)];
-  else if (pos === HOME) [x, y] = [7.5 + (i - 1.5) * 0.62, 8.62 - (i % 2) * 0.12];
-  else if (pos > LAST_TRACK) [x, y] = [7.5, 13.5 - (pos - LAST_TRACK - 1)];
-  else { const [a, b] = PATH[trackSquare(0, pos)!]; [x, y] = [a + 0.5, b + 0.5]; }
-  return seat === 0 ? [x, y] : [15 - x, 15 - y];
+type XY = [number, number];
+/** Turns a point drawn for the bottom-left corner round to corner c, clockwise. */
+const turnTo = ([x, y]: XY, c: number): XY => { for (let i = 0; i < c; i++) [x, y] = [15 - y, x]; return [x, y]; };
+const BASE: XY[] = [[2, 11.05], [4, 11.05], [2, 12.95], [4, 12.95]];
+/** Centre of a token for the bottom-left player. */
+function spot(pos: number, i: number, count: number): XY {
+  if (pos === -1) return count === 2 ? [BASE[i][0], 12] : BASE[i];
+  if (pos === HOME) return count === 2 ? [7.05 + i * 0.9, 8.5] : [6.72 + i * 0.52, 8.62 - (i === 1 || i === 2 ? 0.28 : 0)];
+  if (pos > LAST_TRACK) return [7.5, 13.5 - (pos - LAST_TRACK - 1)];
+  const [a, b] = PATH[pos];
+  return [a + 0.5, b + 0.5];
 }
 const Star = ({ x, y }: { x: number; y: number }) => {
-  const p = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.14 : 0.33, a = (Math.PI * i) / 5 - Math.PI / 2; return `${x + r * Math.cos(a)},${y + r * Math.sin(a)}`; }).join(" ");
+  const p = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.17 : 0.38, a = (Math.PI * i) / 5 - Math.PI / 2; return `${x + r * Math.cos(a)},${y + r * Math.sin(a)}`; }).join(" ");
   return <polygon points={p} className="star" />;
 };
+export const Pawn = ({ corner }: { corner: number }) => (
+  <g className={`pawn c${corner}`}>
+    <ellipse cx="0" cy=".33" rx=".33" ry=".13" className="foot" />
+    <path d="M-.3 .31C-.3 .08 -.12 0 -.1 -.2H.1C.12 0 .3 .08 .3 .31C.2 .42 -.2 .42 -.3 .31Z" className="body" />
+    <circle cx="0" cy="-.3" r=".21" className="body" />
+    <path d="M-.17 .24C-.16 .1 -.05 .02 -.035 -.1" className="shine" /><circle cx="-.07" cy="-.37" r=".055" className="glint" />
+  </g>
+);
 
-export interface PlayerInfo { name: string; rating?: number; note?: string }
+export interface PlayerInfo { name: string; rating?: number; note?: string; out?: boolean }
 export interface TableProps {
-  tokens: number[][]; view: Seat; players: [PlayerInfo, PlayerInfo]; turn: Seat | null; dice: [number, number]; rolling: Seat | null;
-  legal?: number[]; onMove?: (token: number) => void; canRoll?: boolean; onRoll?: () => void; clock?: { ms: number; total: number; key: string } | null; note?: string; children?: ReactNode;
+  corners: number[]; tokens: number[][]; view: Seat; players: PlayerInfo[]; turn: Seat | null; dice: number[]; rolling: Seat | null;
+  legal?: number[]; onMove?: (token: number) => void; canRoll?: boolean; onRoll?: () => void; clock?: { ms: number; total: number; key: string } | null; note?: string;
 }
-/** The board. The two spare corners hold each player's name and die, so your die sits under your thumb. */
-export function Table({ tokens, view, players, turn, dice, rolling, legal = [], onMove, canRoll, onRoll, clock, note, children }: TableProps) {
-  const flip = view === 1;
-  const at = (seat: Seat, pos: number, i: number) => { const [x, y] = spot(seat, pos, i, tokens[seat].length); return flip ? [15 - x, 15 - y] : [x, y]; };
-  const all = ([0, 1] as Seat[]).flatMap((seat) => tokens[seat].map((pos, i) => ({ seat, pos, i, key: `${seat}${i}` })));
-  const cell = (x: number, y: number, cls = "sq") => { const [a, b] = flip ? [14 - x, 14 - y] : [x, y]; return <rect key={`${cls}${x}-${y}`} x={a} y={b} width="1" height="1" className={cls} />; };
-  const foe: Seat = view === 0 ? 1 : 0;
-  const mine = (s: Seat) => s === view;
-  const corner = (s: Seat) => (
-    <div className={`corner ${mine(s) ? "mine" : "theirs"} ${turn === s ? "on" : ""}`}>
-      <div className="who"><b>{players[s].name}</b>{players[s].note ? <span className="away">{players[s].note}</span> : players[s].rating !== undefined && <span>{players[s].rating}</span>}</div>
-      <Die value={dice[s]} rolling={rolling === s} seat={s} active={turn === s} disabled={!mine(s) || !canRoll} onRoll={mine(s) ? onRoll : undefined} />
-      <div className="clock">{turn === s && clock && <i key={clock.key} style={{ animationDuration: `${clock.total}ms`, animationDelay: `${clock.ms - clock.total}ms` }} />}</div>
-    </div>
-  );
+/** The classic board. Each player's die sits beside their own corner, and you are always at the bottom left. */
+export function Table({ corners, tokens, view, players, turn, dice, rolling, legal = [], onMove, canRoll, onRoll, clock, note }: TableProps) {
+  const mine = corners[view];
+  /** Where a real corner appears on this player's screen: 0 bottom left, then clockwise. */
+  const place = (c: number) => (c - mine + 4) % 4;
+  const seatAt = (screen: number) => corners.findIndex((c) => place(c) === screen);
+  const onTrack = (seat: number, pos: number) => (pos >= 0 && pos <= LAST_TRACK ? `t${trackSquare(corners[seat], pos)}` : pos > LAST_TRACK && pos < HOME ? `h${seat}-${pos}` : "");
+  const all = tokens.flatMap((row, seat) => (players[seat]?.out ? [] : row.map((pos, i) => ({ seat, pos, i, key: `${seat}-${i}`, at: onTrack(seat, pos) }))));
+  const can = (t: { seat: number; i: number }) => t.seat === view && legal.includes(t.i);
+  const cell = (x: number, y: number, cls: string) => <rect key={`${cls}${x}-${y}`} x={x} y={y} width="1" height="1" className={cls} />;
+  const panel = (screen: number) => {
+    const s = seatAt(screen);
+    if (s < 0) return <div key={screen} className={`seat p${screen}`} aria-hidden="true" />;
+    const p = players[s], me = s === view;
+    return (
+      <div key={screen} className={`seat p${screen} c${corners[s]} ${turn === s ? "on" : ""} ${p.out ? "gone" : ""}`}>
+        <Die value={dice[s] ?? 6} rolling={rolling === s} disabled={!me || !canRoll} onRoll={me ? onRoll : undefined} active={turn === s} />
+        <div className="who"><b>{p.name}</b><span className={p.note ? "away" : ""}>{p.out ? "Left" : p.note ?? p.rating ?? ""}</span></div>
+        <div className="clock">{turn === s && clock && <i key={clock.key} style={{ animationDuration: `${clock.total}ms`, animationDelay: `${clock.ms - clock.total}ms` }} />}</div>
+      </div>
+    );
+  };
   return (
     <div className="table">
-      <svg viewBox="-0.12 -0.12 15.24 15.24" className="board" role="group" aria-label="Ludo board">
-        <rect x="-0.12" y="-0.12" width="15.24" height="15.24" rx=".55" className="wood" />
-        {([0, 1] as Seat[]).map((s) => { const low = mine(s); const [x, y] = low ? [0, 9] : [9, 0];
-          return <g key={s} className={`seat${s}`}><rect x={x + 0.12} y={y + 0.12} width="5.76" height="5.76" rx=".5" className="base" /><rect x={x + 1.1} y={y + 1.1} width="3.8" height="3.8" rx=".5" className="yard" />
-            {tokens[s].map((_, i) => { const [a, b] = at(s, -1, i); return <circle key={i} cx={a} cy={b} r=".56" className="slot" />; })}</g>; })}
-        {PATH.map(([x, y]) => cell(x, y))}
-        {([0, 1] as Seat[]).map((s) => <g key={s} className={`seat${s}`}>{[13, 12, 11, 10, 9].map((y) => (s === 0 ? cell(7, y, "lane") : cell(7, 14 - y, "lane")))}{s === 0 ? cell(6, 13, "lane") : cell(8, 1, "lane")}</g>)}
-        {[...Array(5)].flatMap((_, i) => [cell(1 + i, 7, "spare"), cell(9 + i, 7, "spare")])}
-        {PATH.map(([x, y], i) => isSafeSquare(i) && i !== 0 && i !== 26 && <Star key={i} x={(flip ? 14 - x : x) + 0.5} y={(flip ? 14 - y : y) + 0.5} />)}
-        <g><path d="M6 6L7.5 7.5 6 9z M9 6L7.5 7.5 9 9z" className="mid" /><path d="M6 9L7.5 7.5 9 9z" className={`goal s${view}`} /><path d="M6 6L7.5 7.5 9 6z" className={`goal s${foe}`} /></g>
-        {[...all].sort((a, b) => Number(mine(a.seat) && legal.includes(a.i)) - Number(mine(b.seat) && legal.includes(b.i))).map(({ seat, pos, i, key }) => {
-          let [x, y] = at(seat, pos, i);
-          const here = pos >= 0 && pos < HOME ? all.filter((t) => t.pos >= 0 && t.pos < HOME && (t.seat === seat ? t.pos === pos : trackSquare(seat, pos) !== null && trackSquare(t.seat, t.pos) === trackSquare(seat, pos))) : [];
-          let r = pos === HOME ? 0.27 : 0.4;
-          if (here.length > 1) { const k = here.findIndex((t) => t.key === key); x += (k - (here.length - 1) / 2) * (0.62 / here.length); y += k % 2 ? 0.1 : -0.1; r = 0.32; }
-          const can = mine(seat) && legal.includes(i);
-          return (
-            <g key={key} className={`token seat${seat} ${can ? "can" : ""}`} style={{ transform: `translate(${x}px, ${y}px)` }}
-              {...(can ? { role: "button", tabIndex: 0, "aria-label": `Move token ${i + 1}`, onClick: () => onMove?.(i), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onMove?.(i); } } } : {})}>
-              {can && <><circle r=".85" fill="transparent" /><circle r=".5" className="halo" /></>}
-              <circle r={r} className="rim" /><circle r={r * 0.78} className="fill" />
-              {seat === 0 ? <circle r={r * 0.3} className="dot" /> : <circle r={r * 0.36} className="ring" />}
-            </g>
-          );
-        })}
-      </svg>
-      {corner(foe)}{corner(view)}
-      {note && <div className="note" role="status">{note}</div>}
-      {children}
+      <div className="bench">{panel(1)}{panel(2)}</div>
+      <div className="square">
+        <svg viewBox="-0.14 -0.14 15.28 15.28" className="board" role="group" aria-label="Ludo board">
+          <rect x="-0.14" y="-0.14" width="15.28" height="15.28" rx=".3" className="frame" />
+          {[0, 1, 2, 3].map((c) => (
+            <g key={c} className={`c${c}`} transform={`rotate(${place(c) * 90} 7.5 7.5)`}>
+              <rect x="0" y="9" width="6" height="6" className="base" /><rect x="1" y="10" width="4" height="4" className="yard" />
+            </g>))}
+          {PATH.map(([x, y]) => cell(x, y, "sq"))}
+          {[0, 1, 2, 3].map((c) => (
+            <g key={c} className={`c${c}`} transform={`rotate(${place(c) * 90} 7.5 7.5)`}>
+              {[13, 12, 11, 10, 9].map((y) => cell(7, y, "lane"))}{cell(6, 13, "lane")}
+              <path d="M7.5 14.82V14.3M7.28 14.5L7.5 14.24L7.72 14.5" className="arrow" />
+              <path d="M6 9L7.5 7.5L9 9Z" className="goal" />
+            </g>))}
+          {[0, 1, 2, 3].flatMap((c) => [0, 1, 2, 3].map((i) => { const seat = corners.indexOf(c), n = seat < 0 ? tokens[0]?.length : tokens[seat].length; if (i >= (n || 4)) return null;
+            const [x, y] = turnTo(spot(-1, i, n || 4), place(c)); return <circle key={`${c}${i}`} cx={x} cy={y} r=".72" className={`slot c${c}`} />; }))}
+          {PATH.map(([x, y], i) => isSafeSquare(i) && i % 13 !== 0 && <Star key={i} x={x + 0.5} y={y + 0.5} />)}
+          {[...all].map((t) => {
+            let [x, y] = turnTo(spot(t.pos, t.i, tokens[t.seat].length), place(corners[t.seat])), size = t.pos === -1 ? 1.5 : t.pos === HOME ? 0.72 : 1.12;
+            const here = t.at ? all.filter((o) => o.at === t.at) : [];
+            if (here.length > 1) { const k = here.findIndex((o) => o.key === t.key), w = Math.min(0.62, 0.24 * (here.length - 1)); x += -w / 2 + (w * k) / (here.length - 1); y += k % 2 ? 0.1 : -0.06; size = here.length > 3 ? 0.76 : 0.9; }
+            return { ...t, x, y, size };
+          }).sort((a, b) => Number(can(a)) - Number(can(b)) || a.y - b.y || a.seat - b.seat).map((t) => (
+            <g key={t.key} className={`token c${corners[t.seat]} ${can(t) ? "can" : ""}`} style={{ transform: `translate(${t.x}px, ${t.y}px)` }}
+              {...(can(t) ? { role: "button", tabIndex: 0, "aria-label": `Move token ${t.i + 1}`, onClick: () => onMove?.(t.i), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onMove?.(t.i); } } } : {})}>
+              {can(t) && <><circle r=".85" fill="transparent" /><circle r=".5" className="halo" /></>}
+              <g transform={`translate(0 ${t.pos === HOME ? 0 : -0.1}) scale(${t.size})`}><Pawn corner={corners[t.seat]} /></g>
+            </g>))}
+        </svg>
+        {note && <div className="note" role="status">{note}</div>}
+      </div>
+      <div className="bench">{panel(0)}{panel(3)}</div>
     </div>
   );
 }
-function Die({ value, rolling, seat, active, disabled, onRoll }: { value: number; rolling: boolean; seat: Seat; active: boolean; disabled: boolean; onRoll?: () => void }) {
+function Die({ value, rolling, active, disabled, onRoll }: { value: number; rolling: boolean; active: boolean; disabled: boolean; onRoll?: () => void }) {
   const [face, setFace] = useState(value);
   useEffect(() => {
     if (!rolling) { setFace(value); return; }
     const t = setInterval(() => setFace((f) => (f % 6) + 1), 70);
     return () => clearInterval(t);
   }, [rolling, value]);
-  const cls = `die seat${seat} ${rolling ? "rolling" : ""} ${active ? "" : "idle"}`;
+  const cls = `die ${rolling ? "rolling" : ""} ${active ? "" : "idle"}`;
   if (!onRoll) return <div className={cls} role="img" aria-label={`Die showing ${value}`}><DieFace value={face} /></div>;
   return <button className={`${cls} ${disabled ? "" : "ready"}`} disabled={disabled} onClick={onRoll} aria-label={disabled ? `Your die, showing ${value}` : "Roll the die"}><DieFace value={face} /></button>;
 }

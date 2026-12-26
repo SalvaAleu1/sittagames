@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { call, num, when } from "@/lib/client";
+import { call, num, startsIn, when } from "@/lib/client";
 import { Mark } from "./Brand";
 
 export interface Me {
   user: null | { username: string; role: string; rating: number; ranked_games: number; wins: number; losses: number; balance: number; daily: boolean };
-  match?: { id: string; kind: string; status: string } | null; tournament?: { id: string; name: string; starts_at: string; status: string } | null; dailyPoints?: number;
+  match?: { id: string; kind: string; status: string } | null; room?: { id: string; starts_at: string; stake: number; open: boolean } | null; tournament?: { id: string; name: string; starts_at: string; status: string } | null; dailyPoints?: number;
 }
 const Ctx = createContext<{ me: Me | null; error: string; refresh: () => Promise<void> }>({ me: null, error: "", refresh: async () => {} });
 export const useMe = () => useContext(Ctx);
@@ -17,7 +17,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [me, setMe] = useState<Me | null>(null), [error, setError] = useState("");
   const refresh = useCallback(async () => { try { setMe(await call("me")); setError(""); } catch (e: any) { setError(e.message); } }, []);
-  const inGame = path.startsWith("/match/") || path === "/practice";
+  const inGame = path.startsWith("/match/") || path === "/practice", inRoom = path.startsWith("/room/");
   useEffect(() => { refresh(); }, [refresh, path]);
   const signedIn = !!me?.user;
   useEffect(() => {
@@ -34,8 +34,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href="/" className="brand" aria-label="Sitta home"><Mark /><span>Sitta</span></Link>
         {me && (me.user ? <Link href="/me" className="points"><b>{num(me.user.balance)}</b> points</Link> : <Link href="/login" className="btn small ink">Log in</Link>)}
       </header>
-      {!inGame && m?.status === "active" && <Link href={`/match/${m.id}`} className="banner live">{m.kind === "tournament" ? "Your tournament match is ready." : "You have a match in progress."} <b>Go to match</b></Link>}
-      {!inGame && !m && me?.tournament && !path.startsWith("/tournaments/") && <Link href={`/tournaments/${me.tournament.id}`} className="banner">{me.tournament.status === "running" ? `${me.tournament.name} is running. Your next match will open here.` : `${me.tournament.name} starts ${when(me.tournament.starts_at)}`}</Link>}
+      {!inGame && m?.status === "active" && <Link href={`/match/${m.id}`} className="banner live">{m.kind === "tournament" ? "Your tournament match is ready." : "You are in a game."} <b>Go to game</b></Link>}
+      {!inGame && !inRoom && !m && me?.room && <Link href={`/room/${me.room.id}`} className={`banner ${me.room.open ? "live" : ""}`}>{me.room.open ? <>Your game&apos;s waiting room is open. <b>Go in</b></> : `Your ${num(me.room.stake)} point game starts ${startsIn(me.room.starts_at).toLowerCase()}`}</Link>}
+      {!inGame && !inRoom && !m && !me?.room?.open && me?.tournament && !path.startsWith("/tournaments/") && <Link href={`/tournaments/${me.tournament.id}`} className="banner">{me.tournament.status === "running" ? `${me.tournament.name} is running. Your next match will open here.` : `${me.tournament.name} starts ${when(me.tournament.starts_at)}`}</Link>}
       <main className={inGame ? "game" : ""}>{children}</main>
       {!inGame && <footer><Link href="/rules">Rules</Link><Link href="/fair-dice">Fair dice</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
       {signedIn && !inGame && <nav className="tabs" aria-label="Main">{TABS.map(([h, t]) => <Link key={h} href={h} aria-current={path.startsWith(h) ? "page" : undefined}>{t}</Link>)}</nav>}

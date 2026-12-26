@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { applyMove, applyRoll, forcedMove, HOME, legalMoves, newGame, suggestMove, trackSquare, type GameState, type Mode } from "@/lib/engine";
+import { applyMove, applyOut, applyRoll, forcedMove, HOME, legalMoves, newGame, suggestMove, trackSquare, upgradeEvent, upgradeState, type GameState, type Mode } from "@/lib/engine";
 import { dieFor, hashSeed, newSeed } from "@/lib/server/dice";
 
-const at = (a: number[], b: number[], over: Partial<GameState> = {}): GameState => ({ ...newGame("classic", 0), tokens: [a, b], ...over });
+const at = (a: number[], b: number[], over: Partial<GameState> = {}): GameState => ({ ...newGame("classic", 2, 0), tokens: [a, b], ...over });
 
 describe("ludo rules", () => {
   it("needs a six to leave base", () => {
-    const r = applyRoll(newGame("classic", 0), 5);
+    const r = applyRoll(newGame("classic", 2, 0), 5);
     expect(r.state.turn).toBe(1);
     expect(r.events[1]).toMatchObject({ t: "pass", why: "no-move" });
-    const six = applyRoll(newGame("classic", 0), 6).state;
+    const six = applyRoll(newGame("classic", 2, 0), 6).state;
     const m = applyMove(six, 2).state;
     expect(m.tokens[0]).toEqual([-1, -1, 0, -1]);
     expect(m).toMatchObject({ turn: 0, phase: "roll" });
@@ -20,12 +20,12 @@ describe("ludo rules", () => {
     const m = applyMove(s, 0);
     expect(m.state.tokens[1][0]).toBe(-1);
     expect(m.state.turn).toBe(0);
-    expect(m.events[0]).toMatchObject({ captured: [0] });
+    expect(m.events[0]).toMatchObject({ captured: [[1, 0]] });
   });
   it("does not capture on a safe square", () => {
     const s = applyRoll(at([5, -1, -1, -1], [34, -1, -1, -1]), 3).state;
     const m = applyMove(s, 0).state;
-    expect(trackSquare(0, 8)).toBe(trackSquare(1, 34));
+    expect(trackSquare(0, 8)).toBe(trackSquare(2, 34));
     expect(m.tokens[1][0]).toBe(34);
     expect(m.turn).toBe(1);
   });
@@ -45,30 +45,52 @@ describe("ludo rules", () => {
     const s = applyRoll(at([1, -1, -1, -1], [-1, -1, -1, -1]), 2).state;
     expect(() => applyMove(s, 1)).toThrow();
     expect(() => applyRoll(s, 2)).toThrow();
-    expect(() => applyRoll(newGame("quick", 0), 7)).toThrow();
+    expect(() => applyRoll(newGame("quick", 2, 0), 7)).toThrow();
   });
   it("only forces a move when there is no real choice", () => {
-    expect(forcedMove(applyRoll(newGame("classic", 0), 6).state)).toBe(0);
-    expect(forcedMove(applyRoll(newGame("quick", 0), 6).state)).toBe(null);
-    expect(forcedMove(applyRoll(newGame("quick", 0), 3).state)).toBe(0);
+    expect(forcedMove(applyRoll(newGame("classic", 2, 0), 6).state)).toBe(0);
+    expect(forcedMove(applyRoll(newGame("quick", 2, 0), 6).state)).toBe(null);
+    expect(forcedMove(applyRoll(newGame("quick", 2, 0), 3).state)).toBe(0);
   });
-  it("always finishes and never leaves the board, over 2,000 games", () => {
-    for (const mode of ["quick", "classic"] as Mode[]) {
-      let rolls = 0, first = 0;
-      for (let g = 0; g < 1000; g++) {
-        let s = newGame(mode, 0);
+  it("passes the turn round four players and captures several tokens at once", () => {
+    let s = newGame("classic", 4, 3);
+    s = applyRoll(s, 2).state; expect(s.turn).toBe(0);
+    s = applyRoll(s, 2).state; expect(s.turn).toBe(1);
+    // Seat 0 lands on square 4. Seat 1 is there at 43 (13+43=56), seat 2 at 30 (26+30=56).
+    s = { ...newGame("classic", 4, 0), tokens: [[1, -1, -1, -1], [43, -1, -1, -1], [30, 30, -1, -1], [-1, -1, -1, -1]] };
+    const m = applyMove(applyRoll(s, 3).state, 0);
+    expect(m.events[0]).toMatchObject({ captured: [[1, 0], [2, 0], [2, 1]] });
+    expect(m.state.turn).toBe(0);
+  });
+  it("plays on when someone leaves, skips them, and the last player wins", () => {
+    let s = newGame("classic", 3, 1);
+    s = applyOut(s, 1, "left").state; expect(s.turn).toBe(2);
+    s = applyRoll(s, 1).state; expect(s.turn).toBe(0);
+    s = applyRoll(s, 1).state; expect(s.turn).toBe(2);
+    s = applyOut(s, 0, "resigned").state; expect(s.winner).toBe(2);
+  });
+  it("still reads two-player matches stored before", () => {
+    expect(upgradeState({ tokens: [[0], [1]] })).toMatchObject({ corners: [0, 2], out: [false, false] });
+    expect(upgradeEvent({ t: "move", seat: 0, token: 0, from: 1, to: 4, captured: [2] })).toMatchObject({ captured: [[1, 2]] });
+  });
+  it("always finishes, stays on the board and is fair to every seat, over 2,400 games", () => {
+    for (const mode of ["quick", "classic"] as Mode[]) for (const n of [2, 3, 4]) {
+      let rolls = 0; const wins = Array(n).fill(0);
+      for (let g = 0; g < 400; g++) {
+        let s = newGame(mode, n, g % n);
         while (s.winner === null) {
           s = applyRoll(s, 1 + Math.floor(Math.random() * 6)).state;
           if (s.phase === "move") {
             const legal = legalMoves(s);
             s = applyMove(s, Math.random() < 0.5 ? suggestMove(s) : legal[Math.floor(Math.random() * legal.length)]).state;
           }
-          for (const p of s.tokens.flat()) expect(p >= -1 && p <= HOME).toBe(true);
-          if (s.rolls > 5000) throw new Error("endless game");
+          for (const p of s.tokens.flat()) if (p < -1 || p > HOME) throw new Error("off the board");
+          if (s.rolls > 9000) throw new Error("endless game");
         }
-        rolls += s.rolls; if (s.winner === 0) first++;
+        rolls += s.rolls; wins[s.winner]++;
       }
-      console.log(mode, "average rolls", rolls / 1000, "first player wins", first / 10, "%");
+      console.log(mode, n, "players, average rolls", Math.round(rolls / 400), "wins by seat", wins.join(" "));
+      for (const w of wins) expect(Math.abs(w / 400 - 1 / n)).toBeLessThan(0.13);
     }
   });
 });

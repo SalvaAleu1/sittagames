@@ -6,8 +6,9 @@ Migrations are plain SQL in `db/migrations`, applied once each by `npm run migra
 | --- | --- |
 | users, sessions, user_devices | Accounts, hashed session tokens, devices used |
 | accounts, ledger_tx, ledger_entries | Points |
-| matches, match_events | Match state and the full move log |
-| queue | Players searching now |
+| rooms, room_members | Scheduled games and who holds a seat |
+| matches, match_players, match_events | Match state, its 2 to 4 players and the full move log |
+| queue | No longer used. Drop it in a later migration, with matches.p0, p1, seen0, seen1, rating0, rating1, delta0, delta1 and code |
 | tournaments, tournament_players | Knockout events |
 | flags, audit_log | Anti-cheat findings and admin actions |
 | rate_limits | Counters for sign-in and similar actions |

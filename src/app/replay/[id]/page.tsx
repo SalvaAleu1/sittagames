@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Table } from "@/components/Board";
 import { Loading, Members } from "@/components/Shell";
 import { call } from "@/lib/client";
-import { newGame, type Seat } from "@/lib/engine";
+import { startTokens } from "@/lib/engine";
 import type { MatchView } from "@/lib/server/matches";
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -28,17 +28,18 @@ function Replay() {
   useEffect(() => { call(`matches/${id}?since=0`).then(setV, (e) => setError(e.message)); }, [id]);
   const frames = useMemo(() => {
     if (!v?.state) return [];
-    let tokens: number[][] = newGame(v.mode, 0).tokens, dice: [number, number] = [6, 6];
-    const out = [{ tokens, dice, turn: null as Seat | null, text: "Start" }];
+    let tokens: number[][] = startTokens(v.mode, v.players.length), dice = [6, 6, 6, 6], out = v.players.map(() => false);
+    const list = [{ tokens, dice, out, turn: null as number | null, text: "Start" }];
     for (const e of v.events) {
-      const name = v.players[e.seat]?.username ?? "";
+      const name = v.players[e.seat].username;
       let text = "";
-      if (e.t === "roll") { dice = e.seat === 0 ? [e.die, dice[1]] : [dice[0], e.die]; text = `${name} rolled ${e.die}`; }
-      else if (e.t === "move") { tokens = tokens.map((r, s) => r.map((p, i) => (s === e.seat ? (i === e.token ? e.to : p) : e.captured.includes(i) ? -1 : p))); text = e.captured.length ? `${name} sent a token back` : e.to === 56 ? `${name} brought a token home` : `${name} moved`; }
+      if (e.t === "roll") { dice = dice.map((d, i) => (i === e.seat ? e.die : d)); text = `${name} rolled ${e.die}`; }
+      else if (e.t === "move") { tokens = tokens.map((r, s) => r.map((p, i) => (s === e.seat && i === e.token ? e.to : e.captured.some(([a, b]) => a === s && b === i) ? -1 : p))); text = e.captured.length ? `${name} sent a token back` : e.to === 56 ? `${name} brought a token home` : `${name} moved`; }
+      else if (e.t === "out") { out = out.map((o, i) => o || i === e.seat); text = `${name} ${e.why === "left" ? "left the game" : "resigned"}`; }
       else text = e.why === "no-move" ? `${name} had no move` : `${name} rolled a third six`;
-      out.push({ tokens, dice, turn: e.seat, text: e.auto && e.t === "roll" ? `${text} (played automatically)` : text });
+      list.push({ tokens, dice, out, turn: e.seat, text: e.auto && e.t === "roll" ? `${text} (played automatically)` : text });
     }
-    return out;
+    return list;
   }, [v]);
   useEffect(() => { if (!on) return; if (at >= frames.length - 1) { setOn(false); return; } const t = setTimeout(() => setAt(at + 1), 420); return () => clearTimeout(t); }, [on, at, frames.length]);
   if (error) return <div className="panel narrow"><h1>{error}</h1><Link className="btn" href="/me">Back</Link></div>;
@@ -48,14 +49,14 @@ function Replay() {
   return (
     <div className="cols">
       <div style={{ display: "grid", gap: ".75rem" }}>
-        <Table tokens={f.tokens} view={(v.seat ?? 0) as Seat} dice={f.dice} rolling={null} turn={f.turn} players={v.players.map((p) => ({ name: p?.username ?? "" })) as any} />
+        <Table tokens={f.tokens} corners={v.state!.corners} view={v.seat ?? 0} dice={f.dice} rolling={null} turn={f.turn} players={v.players.map((p, i) => ({ name: p.username, out: f.out[i] }))} />
         <p className="status" style={{ minHeight: 0 }}>{f.text}</p>
         <input type="range" min={0} max={frames.length - 1} value={at} onChange={(e) => { setOn(false); setAt(Number(e.target.value)); }} aria-label="Position in the match" />
         <div className="row" style={{ justifyContent: "center" }}><button className="btn line small" disabled={at === 0} onClick={() => { setOn(false); setAt(at - 1); }}>Back</button><button className="btn small" onClick={() => { if (at >= frames.length - 1) setAt(0); setOn(!on); }}>{on ? "Pause" : "Play"}</button><button className="btn line small" disabled={at >= frames.length - 1} onClick={() => { setOn(false); setAt(at + 1); }}>Next</button></div>
       </div>
       <section className="panel" style={{ marginTop: "1rem" }}>
-        <h1>{v.players[0]?.username} against {v.players[1]?.username}</h1>
-        <p>{v.status === "cancelled" ? "This match was cancelled." : v.winner === null ? "This match is still being played." : `${v.players[v.winner]?.username} won.`}</p>
+        <h1>{v.players.map((p) => p.username).join(", ")}</h1>
+        <p>{v.status === "cancelled" ? "This game was cancelled." : v.winner === null ? "This game is still being played." : `${v.players[v.winner]?.username} won.`}</p>
         <h2>Check the dice</h2>
         <p>This recalculates every roll on your own phone from the match seed and compares it with what was played.</p>
         <button className="btn" disabled={!over} onClick={async () => { try { setCheck(await checkDice(v)); } catch { setCheck("This browser cannot run the check."); } }}>{over ? "Check every roll" : "Available after the match"}</button>

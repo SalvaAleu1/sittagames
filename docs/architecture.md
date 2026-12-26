@@ -9,7 +9,7 @@ Browser ── /api/* ── src/lib/server/* ── Postgres
 
 - `src/lib/engine.ts`: the ludo rules as pure functions. The server runs them for real matches. The browser uses them only to show legal moves, practise and replay.
 - `src/lib/server/matches.ts`: match life cycle. Every change locks the match row, so double taps and races cannot apply twice.
-- `src/lib/server/queue.ts`: matchmaking under a single advisory lock.
+- `src/lib/server/rooms.ts`: scheduled games, waiting rooms and rounds. Kickoff locks the room, then the players, then their accounts, so many phones asking at once start exactly one round.
 - `src/lib/server/tournaments.ts`: a step function that is safe to call at any time and by anyone.
 - `src/lib/server/ledger.ts`: the only code that changes points.
 - `src/lib/server/anticheat.ts`: runs after each ranked match.
@@ -22,6 +22,8 @@ Browser ── /api/* ── src/lib/server/* ── Postgres
 
 **Fair dice.** A random seed per match, its SHA-256 stored at the start, each roll an HMAC of the seed and roll number, the seed published at the end.
 
+**Many scheduled games.** Nothing central starts games. Each round is kicked off by the phones in that waiting room, so a hundred games at the same minute are a hundred independent short transactions. The list is read by index in pages of 30; a page takes about 2 ms with 20,000 open games.
+
 ## Capacity
 
-A 5-minute Quick match makes roughly 400 to 500 requests. Free plans are enough for testing and a small community, not for a busy launch. Watch function invocations on Vercel and compute hours on Neon. If polling becomes the main cost, replace the polling loop in `match/[id]/page.tsx` with a socket service; the match logic does not change.
+Each phone makes roughly 40 requests a minute while playing. A full four-player game averages about 440 rolls, so expect 25 to 40 minutes; a quick two-player game about 5. Free plans are enough for testing and a small community, not for a busy launch. Watch function invocations on Vercel and compute hours on Neon. If polling becomes the main cost, replace the polling loop in `match/[id]/page.tsx` with a socket service; the match logic does not change.

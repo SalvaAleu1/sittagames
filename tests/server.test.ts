@@ -7,7 +7,7 @@ if (url) process.env.DATABASE_URL = url;
 const { pool, rows, one, tx } = await import("@/lib/server/db");
 const auth = await import("@/lib/server/auth");
 const M = await import("@/lib/server/matches");
-const Q = await import("@/lib/server/queue");
+const R = await import("@/lib/server/rooms");
 const T = await import("@/lib/server/tournaments");
 const L = await import("@/lib/server/ledger");
 const P = await import("@/lib/server/players");
@@ -22,21 +22,29 @@ async function player(device = crypto.randomUUID()) {
 }
 type P = Awaited<ReturnType<typeof player>>;
 const bal = async (p: { id: string }) => (await one("SELECT balance FROM accounts WHERE id=$1", [`user:${p.id}`])).balance;
-const get = (id: string) => one<any>("SELECT * FROM matches WHERE id=$1", [id]);
-async function playOut(id: string, ps: P[]) {
-  for (let i = 0; i < 3000; i++) {
-    const m = await get(id);
-    if (m.status !== "active") return m;
-    const user = m.state.turn === 0 ? m.p0 : m.p1;
-    expect(ps.some((p) => p.id === user)).toBe(true);
-    await M.act(user, id, m.state.phase === "roll" ? { type: "roll", seq: m.seq } : { type: "move", token: legalMoves(m.state)[0], seq: m.seq });
+const get = async (id: string) => ({ ...(await one<any>("SELECT * FROM matches WHERE id=$1", [id])), ids: (await rows("SELECT user_id FROM match_players WHERE match_id=$1 ORDER BY seat", [id])).map((r) => r.user_id as string) });
+async function playOut(id: string) {
+  for (let i = 0; i < 9000; i++) {
+    const m = await one<any>("SELECT m.status, m.state, m.seq, p.user_id FROM matches m JOIN match_players p ON p.match_id=m.id AND p.seat=(m.state->>'turn')::int WHERE m.id=$1", [id]);
+    if (m.status !== "active") return get(id);
+    await M.act(m.user_id, id, m.state.phase === "roll" ? { type: "roll", seq: m.seq } : { type: "move", token: legalMoves(m.state)[0], seq: m.seq });
   }
   throw new Error("match did not finish");
 }
-async function ranked(a: P, b: P, stake = 50) {
-  expect((await Q.search(a, "quick", stake)).matchId).toBeUndefined();
-  return (await Q.search(b, "quick", stake)).matchId!;
+const make = (host: P, o: Partial<Parameters<typeof R.createRoom>[1]> = {}) => R.createRoom(host, { mode: "quick", seats: 2, min: 2, stake: 50, private: false, ...o }).then((r) => r.id);
+/** Runs the countdown down and lets every phone ask at once, as they do in the waiting room. */
+async function kick(room: string, ps: P[]) {
+  await rows("UPDATE rooms SET kickoff_at=now() WHERE id=$1 AND kickoff_at IS NOT NULL", [room]);
+  const v = await Promise.all(ps.map((p) => R.viewRoom(room, p)));
+  return (await R.viewRoom(room, ps[0])).matchId ?? v.find((x) => x.matchId)?.matchId ?? null;
 }
+async function game(ps: P[], stake = 50, mode: "quick" | "classic" = "quick") {
+  const room = await make(ps[0], { seats: Math.max(2, ps.length), stake, mode });
+  for (const p of ps.slice(1)) await R.joinRoom(p, room);
+  for (const p of ps) await R.setReady(p, room, true);
+  return { room, id: (await kick(room, ps))! };
+}
+const ranked = async (a: P, b: P, stake = 50) => (await game([a, b], stake)).id;
 const late = (id: string, secs: number) => rows("UPDATE matches SET turn_deadline = now() - make_interval(secs => $2) WHERE id=$1", [id, secs]);
 
 run("server", () => {
@@ -74,12 +82,12 @@ run("server", () => {
     const hidden = await M.viewMatch(id, a, 0);
     expect(hidden.seed).toBeNull();
     expect(JSON.stringify(hidden)).not.toContain((await get(id)).seed);
-    const m = await playOut(id, [a, b]);
+    const m = await playOut(id);
     expect(m.status).toBe("finished");
-    const w = m.winner_seat === 0 ? m.p0 : m.p1, l = w === a.id ? b.id : a.id;
+    const w = m.ids[m.winner_seat], l = w === a.id ? b.id : a.id;
     expect(await bal({ id: w })).toBe(1040);
     expect(await bal({ id: l })).toBe(950);
-    expect(m.delta0 + m.delta1).toBe(0);
+    expect((await rows("SELECT sum(delta)::int AS n FROM match_players WHERE match_id=$1", [id]))[0].n).toBe(0);
     expect(hashSeed(m.seed)).toBe(m.seed_hash);
     const rolls = await rows("SELECT data FROM match_events WHERE match_id=$1 AND data->>'t'='roll' ORDER BY seq", [id]);
     rolls.forEach((r, i) => expect(r.data.die).toBe(dieFor(m.seed, i)));
@@ -88,7 +96,7 @@ run("server", () => {
 
   it("ignores double taps, wrong turns and outsiders", async () => {
     const a = await player(), b = await player(), c = await player(), id = await ranked(a, b);
-    const m = await get(id), mover = m.state.turn === 0 ? m.p0 : m.p1, waiter = mover === a.id ? b.id : a.id;
+    const m = await get(id), mover = m.ids[m.state.turn], waiter = mover === a.id ? b.id : a.id;
     await M.act(waiter, id, { type: "roll", seq: 0 });
     expect((await get(id)).seq).toBe(0);
     await Promise.all(Array.from({ length: 6 }, () => M.act(mover, id, { type: "roll", seq: 0 })));
@@ -99,61 +107,175 @@ run("server", () => {
     expect(await get(id)).toMatchObject({ status: "finished", end_reason: "resigned" });
   });
 
-  it("plays for a missing player, then awards the match", async () => {
-    const a = await player(), b = await player(), id = await ranked(a, b);
+  it("plays for a missing player, then the others carry on without them", async () => {
+    const ps = [await player(), await player(), await player()], { id, room } = await game(ps);
     let m = await get(id);
-    const gone = m.state.turn as 0 | 1, stay = gone === 0 ? b.id === m.p1 ? b : a : a.id === m.p0 ? a : b;
-    for (let i = 0; i < 200; i++) {
+    const gone = m.state.turn, watcher = ps.find((p) => p.id !== m.ids[gone])!;
+    for (let i = 0; i < 300 && !m.state.out[gone]; i++) {
+      if (m.state.turn === gone) { await late(id, 2); await M.viewMatch(id, watcher, 0); }
+      else await M.act(m.ids[m.state.turn], id, m.state.phase === "roll" ? { type: "roll", seq: m.seq } : { type: "move", token: legalMoves(m.state)[0], seq: m.seq });
       m = await get(id);
-      if (m.status !== "active") break;
-      if (m.state.turn === gone) { await late(id, 2); await M.viewMatch(id, stay, 0); }
-      else await M.act(stay.id, id, m.state.phase === "roll" ? { type: "roll", seq: m.seq } : { type: "move", token: legalMoves(m.state)[0], seq: m.seq });
+      expect(m.status).toBe("active");
     }
-    expect(m).toMatchObject({ status: "finished", end_reason: "left", winner_seat: gone === 0 ? 1 : 0 });
+    expect(m.state.out[gone]).toBe(true);
+    expect(await M.activeMatch(m.ids[gone])).toBeUndefined();
+    m = await playOut(id);
+    expect(m.winner_seat).not.toBe(gone);
+    expect(await bal({ id: m.ids[m.winner_seat] })).toBe(1000 - 50 + 135);
+    expect((await R.viewRoom(room, ps[0])).status).toBe("open");
   });
 
   it("refunds both players when both leave", async () => {
     const a = await player(), b = await player(), id = await ranked(a, b, 200);
-    await rows("UPDATE matches SET turn_deadline=now()-interval '1 hour', seen0=now()-interval '1 hour', seen1=now()-interval '1 hour' WHERE id=$1", [id]);
+    await rows("UPDATE matches SET turn_deadline=now()-interval '1 hour', turn_since=now() WHERE id=$1", [id]);
+    await rows("UPDATE match_players SET seen_at=now()-interval '1 hour' WHERE match_id=$1", [id]);
     await M.sweepMatches();
-    expect(await get(id)).toMatchObject({ status: "cancelled", end_reason: "both-left" });
+    expect(await get(id)).toMatchObject({ status: "cancelled", end_reason: "all-left" });
     expect([await bal(a), await bal(b)]).toEqual([1000, 1000]);
   });
 
-  it("never pairs one phone with itself, or a pair too often", async () => {
-    const d = crypto.randomUUID(), a = await player(d), b = await player(d);
-    await Q.search(a, "quick", 50);
-    expect((await Q.search(b, "quick", 50)).matchId).toBeUndefined();
-    await Q.leaveQueue(a.id); await Q.leaveQueue(b.id);
-    const x = await player(), y = await player();
-    for (let i = 0; i < 5; i++) await M.resign(x.id, await ranked(x, y));
-    await Q.search(x, "quick", 50);
-    expect((await Q.search(y, "quick", 50)).matchId).toBeUndefined();
-    await Q.leaveQueue(x.id); await Q.leaveQueue(y.id);
+  it("schedules a game that others can find, join and leave, with stakes taken only at kickoff", async () => {
+    const [a, b, c, d] = [await player(), await player(), await player(), await player()];
+    const room = await make(a, { seats: 3, stake: 137, startsAt: new Date(Date.now() + 3600000).toISOString() });
+    const seen = async (p: P, f = {}) => (await R.listRooms(f, p.id)).rooms.find((r) => r.id === room);
+    expect(await seen(b)).toMatchObject({ stake: 137, seats: 3, players: 1, host: a.username });
+    expect(await seen(a)).toBeUndefined(); // it is under "your games" instead
+    expect((await R.myRooms(a.id)).map((r) => r.id)).toContain(room);
+    expect(await seen(b, { seats: 2 })).toBeUndefined();
+    expect(await seen(b, { max: 100 })).toBeUndefined();
+    await R.joinRoom(b, room); await R.joinRoom(b, room); await R.joinRoom(c, room);
+    await expect(R.joinRoom(d, room)).rejects.toThrow("full");
+    expect(await seen(d)).toBeUndefined();
+    await expect(R.setReady(b, room, true)).rejects.toThrow("opens at the start time");
+    await R.leaveRoom(c, room);
+    expect(await bal(b)).toBe(1000);
+    await R.leaveRoom(a, room);
+    expect((await R.viewRoom(room, b)).host).toBe(b.username);
+    await R.leaveRoom(b, room);
+    expect((await R.viewRoom(room, b)).status).toBe("closed");
+  });
+
+  it("starts at the minimum, lets a late player in during the wait, and shuts the door at kickoff", async () => {
+    const [a, b, c, d] = [await player(), await player(), await player(), await player()];
+    const room = await make(a, { seats: 4, min: 2 });
+    await R.joinRoom(b, room);
+    await R.setReady(a, room, true);
+    await expect(R.startRoom(a, room)).rejects.toThrow("at least 2");
+    await R.setReady(b, room, true);
+    await R.startRoom(b, room);
+    expect((await R.viewRoom(room, a)).kickoffInMs).toBeGreaterThan(5000);
+    await R.joinRoom(c, room); await R.setReady(c, room, true); // late, but still in time
+    const id = (await kick(room, [a, b, c]))!;
+    expect((await get(id)).ids.sort()).toEqual([a.id, b.id, c.id].sort());
+    expect([await bal(a), await bal(b), await bal(c)]).toEqual([950, 950, 950]);
+    await expect(R.joinRoom(d, room)).rejects.toThrow("has started");
+    expect((await one("SELECT count(*)::int AS n FROM matches WHERE room_id=$1", [room])).n).toBe(1);
+    await expect(R.leaveRoom(a, room)).rejects.toThrow("Resign first");
+  });
+
+  it("stops the countdown when someone changes their mind", async () => {
+    const [a, b] = [await player(), await player()], room = await make(a, { seats: 3 });
+    await R.joinRoom(b, room); await R.setReady(a, room, true); await R.setReady(b, room, true); await R.startRoom(a, room);
+    await R.setReady(b, room, false);
+    expect((await R.viewRoom(room, a)).kickoffInMs).toBeNull();
+    expect(await bal(a)).toBe(1000);
+  });
+
+  it("plays round after round in one room, staking each time, with a newcomer between rounds", async () => {
+    const [a, b, c] = [await player(), await player(), await player()], room = await make(a, { seats: 3 });
+    await R.joinRoom(b, room);
+    let expected = 3000;
+    for (let round = 1; round <= 7; round++) {
+      const here = round < 3 ? [a, b] : [a, b, c];
+      if (round === 3) await R.joinRoom(c, room);
+      for (const p of here) await R.setReady(p, room, true);
+      if (here.length < 3) await R.startRoom(a, room);
+      const id = (await kick(room, here))!, m = await get(id);
+      expect(m).toMatchObject({ round, status: "active", rated: round <= 5 });
+      expect(m.ids.length).toBe(here.length);
+      await M.resign(m.ids[0], id);
+      if (here.length === 3) await M.resign(m.ids[1], id);
+      expected -= m.fee;
+      const v = await R.viewRoom(room, a);
+      expect(v).toMatchObject({ status: "open", round, matchId: null });
+      expect(v.members.every((x) => !x.ready)).toBe(true);
+    }
+    expect(await bal(a) + await bal(b) + await bal(c)).toBe(expected);
+    expect((await R.viewRoom(room, a)).past.length).toBe(7);
+  });
+
+  it("leaves out players who cannot pay, are busy or have gone", async () => {
+    const [a, b, c, d] = [await player(), await player(), await player(), await player()], room = await make(a, { seats: 4, stake: 900 });
+    for (const p of [b, c, d]) await R.joinRoom(p, room);
+    for (const p of [a, b, c, d]) await R.setReady(p, room, true);
+    await rows("UPDATE accounts SET balance=balance WHERE id='sys:fees'");
+    await P.manageUser(a, b.id, { action: "points", amount: -500, reason: "Test", key: crypto.randomUUID() });
+    await rows("UPDATE room_members SET seen_at=now()-interval '5 minutes' WHERE room_id=$1 AND user_id=$2", [room, c.id]);
+    const id = (await kick(room, [a, d]))!;
+    expect((await get(id)).ids.sort()).toEqual([a.id, d.id].sort());
+    expect([await bal(b), await bal(c)]).toEqual([500, 1000]);
+    await expect(make(b, { stake: 600 })).rejects.toThrow("You need 600");
+    const other = await make(b, { stake: 0 });
+    await R.joinRoom(a, other);
+    await expect(R.setReady(a, other, true)).rejects.toThrow("Finish your current game");
+  });
+
+  it("keeps one phone to one seat in staked games, and flags one-sided pairs", async () => {
+    const dev = crypto.randomUUID(), a = await player(dev), b = await player(dev);
+    const staked = await make(a), friendly = await make(a, { stake: 0 });
+    await expect(R.joinRoom(b, staked)).rejects.toThrow("One account per phone");
+    await R.joinRoom(b, friendly);
+    const [x, y] = [await player(), await player()], { room, id } = await game([x, y]);
+    await M.resign(x.id, id);
+    for (let i = 0; i < 5; i++) { await R.setReady(x, room, true); await R.setReady(y, room, true); await M.resign(x.id, (await kick(room, [x, y]))!); }
     const kinds = (await rows("SELECT kind FROM flags WHERE user_id = ANY($1)", [[x.id, y.id]])).map((f) => f.kind).sort();
     expect(kinds).toEqual(["early-losses", "one-sided-pair"]);
   });
 
-  it("pairs 20 people searching at once, each into one match", async () => {
-    const ps = await Promise.all(Array.from({ length: 20 }, () => player()));
-    await Promise.all(ps.map((p) => Q.search(p, "classic", 1000)));
-    for (const p of ps) await Q.search(p, "classic", 1000);
-    for (const p of ps) {
-      expect((await rows("SELECT 1 FROM matches WHERE status='active' AND (p0=$1 OR p1=$1)", [p.id])).length).toBe(1);
-      expect(await bal(p)).toBe(0);
+  it("plays full 3 and 4 player games and pays the winner", async () => {
+    for (const n of [3, 4]) {
+      const ps = await Promise.all(Array.from({ length: n }, () => player())), { id } = await game(ps, 1000, n === 4 ? "classic" : "quick");
+      const m = await playOut(id), all = await Promise.all(ps.map(bal));
+      expect(all.sort((p, q) => q - p)).toEqual([n * 900, ...Array(n - 1).fill(0)]);
+      const rolls = await rows("SELECT data FROM match_events WHERE match_id=$1 AND data->>'t'='roll' ORDER BY seq", [id]);
+      rolls.forEach((r, i) => expect(r.data.die).toBe(dieFor(m.seed, i)));
     }
-    const broke = ps[0], id = (await M.activeMatch(broke.id))!.id;
-    await M.resign(broke.id, id);
-    await expect(Q.search(broke, "quick", 50)).rejects.toThrow("points");
   });
 
-  it("runs a friend game without points or rating", async () => {
-    const a = await player(), b = await player(), f: any = await M.createFriendMatch(a.id, "quick");
-    await M.joinFriendMatch(b.id, f.code.toLowerCase());
-    const m = await playOut(f.id, [a, b]);
-    expect(m.delta0).toBeNull();
-    expect(await bal(a)).toBe(1000);
-    await expect(M.joinFriendMatch(b.id, f.code)).rejects.toThrow("No open game");
+  it("plays a friendly game without points or rating", async () => {
+    const a = await player(), b = await player(), id = await ranked(a, b, 0), m = await playOut(id);
+    expect(m.rated).toBe(false);
+    expect([await bal(a), await bal(b)]).toEqual([1000, 1000]);
+    expect((await auth.userFromToken(a.token))!.rating).toBe(1000);
+  });
+
+  it("does not let a crowd overfill a game", async () => {
+    const host = await player(), crowd = await Promise.all(Array.from({ length: 12 }, () => player())), room = await make(host, { seats: 4 });
+    const r = await Promise.allSettled(crowd.map((p) => R.joinRoom(p, room)));
+    expect(r.filter((x) => x.status === "fulfilled").length).toBe(3);
+  });
+
+  it("closes games nobody came to and lists 20,000 games quickly", async () => {
+    const a = await player(), dead = await make(a);
+    await rows("UPDATE rooms SET starts_at=now()-interval '1 hour' WHERE id=$1", [dead]);
+    await rows("UPDATE room_members SET seen_at=now()-interval '1 hour' WHERE room_id=$1", [dead]);
+    expect((await R.listRooms({})).rooms.some((r) => r.id === dead)).toBe(false);
+    await R.sweepRooms();
+    expect((await R.viewRoom(dead, a)).status).toBe("closed");
+    await rows("INSERT INTO rooms (host,mode,seats,min_players,stake,starts_at) SELECT $1,'classic',2+i%3,2,50*(1+i%9),now()+i*interval '20 seconds' FROM generate_series(1,20000) i", [a.id]);
+    await rows("INSERT INTO room_members (room_id,user_id) SELECT id,host FROM rooms WHERE host=$1 AND status='open'", [a.id]);
+    await rows("ANALYZE rooms"); await rows("ANALYZE room_members");
+    const seen = new Set<string>(); let after: string | undefined, worst = 0;
+    for (let i = 0; i < 20; i++) {
+      const t = performance.now(), r = await R.listRooms({ after });
+      worst = Math.max(worst, performance.now() - t);
+      for (const x of r.rooms) { expect(seen.has(x.id)).toBe(false); seen.add(x.id); }
+      after = r.next!;
+    }
+    console.log("slowest page of 20,000 scheduled games:", Math.round(worst), "ms");
+    expect(seen.size).toBe(600);
+    expect(worst).toBeLessThan(150);
+    await rows("DELETE FROM rooms WHERE host=$1", [a.id]);
   });
 
   it("keeps the ledger append only and balanced", async () => {
@@ -183,7 +305,7 @@ run("server", () => {
       const live = await rows("SELECT id FROM matches WHERE tournament_id=$1 AND status='active'", [t.id]);
       if (!live.length) break;
       await expect(M.adminCancel(live[0].id)).rejects.toThrow("winner");
-      await Promise.all(live.map((m) => playOut(m.id, ps)));
+      await Promise.all(live.map((m) => playOut(m.id)));
     }
     const done = await one("SELECT * FROM tournaments WHERE id=$1", [t.id]);
     expect(done.status).toBe("finished");
@@ -210,7 +332,7 @@ run("server", () => {
     for (let i = 0; i < 2; i++) await P.manageUser(admin, p.id, { action: "points", amount: -300, reason: "Fix", key });
     expect(await bal(p)).toBe(700);
     await expect(P.manageUser(admin, p.id, { action: "points", amount: -5000, reason: "Fix", key: crypto.randomUUID() })).rejects.toThrow("Not enough");
-    expect((await P.overview()).trail.length).toBe(3);
+    expect((await P.overview()).trail.filter((t: any) => t.admin === admin.username).length).toBe(3);
     await P.me(admin); await P.profile(p); await P.findUsers("p"); await P.listTournaments(p.id); await P.leaderboard("rating");
   });
 });

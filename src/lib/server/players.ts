@@ -2,6 +2,7 @@ import { AppError, one, rows, tx } from "./db";
 import { ISSUE, audit, post, userAccount } from "./ledger";
 import { DAILY_POINTS, MIN_GAMES_FOR_BOARD } from "../rules";
 import { activeMatch, sweepMatches } from "./matches";
+import { sweepRooms } from "./rooms";
 import { tickTournaments } from "./tournaments";
 import { resetRecovery, type User } from "./auth";
 
@@ -12,18 +13,21 @@ export async function tick(force = false) {
   if (!force && Date.now() - lastTick < 8000) return;
   lastTick = Date.now();
   await sweepMatches();
+  await sweepRooms();
   await tickTournaments();
 }
 export async function me(user: User) {
   await tick().catch((e) => console.error("tick", e));
-  const [u, match, next] = await Promise.all([
+  const [u, match, next, room] = await Promise.all([
     one(`SELECT u.username,u.role,u.rating,u.ranked_games,u.wins,u.losses,a.balance,(u.bonus_on IS DISTINCT FROM ${today}) AS daily
       FROM users u JOIN accounts a ON a.user_id=u.id WHERE u.id=$1`, [user.id]),
     activeMatch(user.id),
     one(`SELECT t.id,t.name,t.starts_at,t.status FROM tournaments t JOIN tournament_players p ON p.tournament_id=t.id
       WHERE p.user_id=$1 AND p.out_round IS NULL AND t.status IN ('open','running') ORDER BY t.starts_at LIMIT 1`, [user.id]),
+    one(`SELECT r.id,r.starts_at,r.stake,(r.starts_at <= now()) AS open FROM room_members m JOIN rooms r ON r.id=m.room_id
+      WHERE m.user_id=$1 AND r.status='open' AND r.starts_at < now()+interval '1 hour' ORDER BY r.starts_at LIMIT 1`, [user.id]),
   ]);
-  return { user: u, match: match ?? null, tournament: next ?? null, dailyPoints: DAILY_POINTS };
+  return { user: u, match: match ?? null, tournament: next ?? null, room: room ?? null, dailyPoints: DAILY_POINTS };
 }
 export async function claimDaily(user: User) {
   await tx(async (db) => {
@@ -34,10 +38,9 @@ export async function claimDaily(user: User) {
 }
 export async function profile(user: User) {
   const [history, points] = await Promise.all([
-    rows(`SELECT m.id,m.kind,m.mode,m.stake,m.fee,m.status,m.end_reason,m.finished_at,(CASE WHEN m.p0=$1 THEN 0 ELSE 1 END)=m.winner_seat AS won,
-        CASE WHEN m.p0=$1 THEN m.delta0 ELSE m.delta1 END AS delta, u.username AS opponent
-      FROM matches m LEFT JOIN users u ON u.id = CASE WHEN m.p0=$1 THEN m.p1 ELSE m.p0 END
-      WHERE (m.p0=$1 OR m.p1=$1) AND m.p1 IS NOT NULL AND m.status IN ('finished','cancelled') ORDER BY m.created_at DESC LIMIT 30`, [user.id]),
+    rows(`SELECT m.id,m.kind,m.mode,m.stake,m.fee,m.status,m.finished_at,(me.seat=m.winner_seat) AS won,me.delta,
+        (SELECT string_agg(u.username, ', ' ORDER BY p.seat) FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id=m.id AND p.user_id<>$1) AS opponents
+      FROM match_players me JOIN matches m ON m.id=me.match_id WHERE me.user_id=$1 AND m.status IN ('finished','cancelled') ORDER BY m.created_at DESC LIMIT 30`, [user.id]),
     rows(`SELECT e.id,t.kind,t.memo,e.amount,e.balance_after,t.created_at FROM ledger_entries e JOIN ledger_tx t ON t.id=e.tx_id
       WHERE e.account_id=$1 ORDER BY e.id DESC LIMIT 40`, [userAccount(user.id)]),
   ]);
@@ -48,9 +51,8 @@ export async function leaderboard(board: "week" | "rating", userId?: string) {
     ? await rows(`SELECT id,username,rating,wins,ranked_games AS played, rank() OVER (ORDER BY rating DESC)::int AS place FROM users
         WHERE status='active' AND ranked_games >= ${MIN_GAMES_FOR_BOARD} ORDER BY rating DESC, username LIMIT 100`)
     : await rows(`WITH g AS (
-          SELECT unnest(ARRAY[p0,p1]) AS id, unnest(ARRAY[winner_seat=0, winner_seat=1]) AS won FROM matches
-          WHERE status='finished' AND kind IN ('ranked','tournament')
-            AND finished_at >= date_trunc('week', now() AT TIME ZONE 'Africa/Juba') AT TIME ZONE 'Africa/Juba')
+          SELECT p.user_id AS id, p.seat=m.winner_seat AS won FROM matches m JOIN match_players p ON p.match_id=m.id
+          WHERE m.status='finished' AND m.rated AND m.finished_at >= date_trunc('week', now() AT TIME ZONE 'Africa/Juba') AT TIME ZONE 'Africa/Juba')
         SELECT u.id,u.username,u.rating,count(*) FILTER (WHERE won)::int AS wins,count(*)::int AS played,
           rank() OVER (ORDER BY count(*) FILTER (WHERE won) DESC, count(*))::int AS place
         FROM g JOIN users u ON u.id=g.id WHERE u.status='active' GROUP BY u.id HAVING count(*) FILTER (WHERE won) > 0 ORDER BY place, username LIMIT 100`);
@@ -72,7 +74,8 @@ export async function showTournament(id: string, userId?: string) {
   const [players, matches] = await Promise.all([
     rows(`SELECT u.username,u.rating,p.position,p.out_round,p.prize,(u.id=$2) AS me FROM tournament_players p JOIN users u ON u.id=p.user_id
       WHERE p.tournament_id=$1 ORDER BY (p.out_round IS NULL) DESC, p.out_round DESC, u.rating DESC`, [id, userId ?? null]),
-    rows(`SELECT m.id,m.round,m.status,m.winner_seat,a.username AS a,b.username AS b,($2 IN (m.p0,m.p1)) AS mine FROM matches m JOIN users a ON a.id=m.p0 JOIN users b ON b.id=m.p1
+    rows(`SELECT m.id,m.round,m.status,m.winner_seat,a.username AS a,b.username AS b,($2::uuid IN (x.user_id,y.user_id)) AS mine FROM matches m
+      JOIN match_players x ON x.match_id=m.id AND x.seat=0 JOIN users a ON a.id=x.user_id JOIN match_players y ON y.match_id=m.id AND y.seat=1 JOIN users b ON b.id=y.user_id
       WHERE m.tournament_id=$1 ORDER BY m.round, m.created_at, m.id`, [id, userId ?? "00000000-0000-0000-0000-000000000000"]),
   ]);
   return { tournament: t, players, matches };
@@ -86,7 +89,7 @@ export async function overview() {
   const [n, ledger, trail] = await Promise.all([
     one(`SELECT (SELECT count(*) FROM users)::int AS users,(SELECT count(*) FROM users WHERE last_seen_at>now()-interval '24 hours')::int AS active_day,
       (SELECT count(*) FROM matches WHERE status='active')::int AS live,(SELECT count(*) FROM matches WHERE status='finished' AND finished_at>now()-interval '24 hours')::int AS finished_day,
-      (SELECT count(*) FROM queue WHERE heartbeat_at>now()-interval '15 seconds')::int AS searching,(SELECT count(*) FROM flags WHERE status='open')::int AS flags,
+      (SELECT count(*) FROM rooms WHERE status='open')::int AS open_games,(SELECT count(*) FROM flags WHERE status='open')::int AS flags,
       (SELECT count(*) FROM (SELECT 1 FROM users u WHERE u.created_at < now()-interval '7 days' AND u.last_seen_at > now()-interval '7 days') x)::int AS returning_week`),
     audit(), rows("SELECT l.id,l.action,l.target,l.detail,l.at,u.username AS admin FROM audit_log l JOIN users u ON u.id=l.admin_id ORDER BY l.id DESC LIMIT 30"),
   ]);
@@ -105,7 +108,7 @@ export async function manageUser(admin: User, id: string, a: { action: "suspend"
     await tx(async (db) => {
       await db.query("UPDATE users SET status='suspended', status_reason=$2 WHERE id=$1", [id, a.reason]);
       await db.query("DELETE FROM sessions WHERE user_id=$1", [id]);
-      await db.query("DELETE FROM queue WHERE user_id=$1", [id]);
+      await db.query("DELETE FROM room_members WHERE user_id=$1", [id]);
     });
     await log(admin, "Suspended player", u.username, a.reason);
   } else if (a.action === "restore") {
@@ -131,5 +134,6 @@ export async function reviewFlag(admin: User, id: string, status: "dismissed" | 
   if (!f) throw new AppError(404, "That flag does not exist.");
   await log(admin, status === "confirmed" ? "Confirmed flag" : "Dismissed flag", `#${id}`, f.kind);
 }
-export const listMatches = (status: string) => rows(`SELECT m.id,m.kind,m.mode,m.stake,m.status,m.seq,m.winner_seat,m.end_reason,m.created_at,a.username AS a,b.username AS b
-  FROM matches m JOIN users a ON a.id=m.p0 LEFT JOIN users b ON b.id=m.p1 WHERE m.status=$1 ORDER BY m.created_at DESC LIMIT 50`, [status]);
+export const listMatches = (status: string) => rows(`SELECT m.id,m.kind,m.mode,m.stake,m.status,m.end_reason,m.created_at,
+    (SELECT json_agg(json_build_object('seat',p.seat,'name',u.username,'out',p.out_at IS NOT NULL) ORDER BY p.seat) FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id=m.id) AS players
+  FROM matches m WHERE m.status=$1 ORDER BY m.created_at DESC LIMIT 50`, [status]);

@@ -5,14 +5,16 @@ Scope: stages 1 to 3, points only. There is no real money anywhere in the system
 | Area | Requirement | Accepted when |
 | --- | --- | --- |
 | Accounts | Sign up with username and password; recover with a one-time code | Duplicate names are refused in any letter case; recovery replaces the code and ends all sessions |
-| Game | 1v1 ludo, Quick (2 tokens, one started) and Classic (4 tokens) | Every rule on `/rules` is enforced by the server |
+| Game | Classic four-colour ludo for 2, 3 or 4 players: Full (4 tokens) or Quick (2 tokens, one started) | Every rule on `/rules` is enforced by the server |
 | Dice | Decided by the server, checkable afterwards | A replay recalculates every roll from the published seed |
-| Matchmaking | Same length and table, similar rating, wider the longer you wait | 20 simultaneous searchers each get exactly one match |
-| Clock | 20 seconds per action, then the turn is played automatically | Three misses in a row lose the match; if both leave, entries are returned |
+| Scheduled games | A player sets the time (now to 14 days ahead), any whole stake, 2 to 4 seats and the minimum to start | Public games with a free seat appear in the list for everyone, soonest first, filtered by players and stake |
+| Waiting room | Opens at the start time. Ready players can start a 10-second countdown once the minimum is reached; full and ready starts by itself | Late players can take a seat until kickoff and never after it |
+| Rounds | Unlimited rounds in one room, with a new stake from each player every round | Stakes are taken only at kickoff; players who cannot pay, are busy or are absent are left out; newcomers can join between rounds |
+| Clock | 20 seconds per action, then the turn is played automatically | Three misses in a row put a player out; the others play on; the last one left wins; if everyone leaves, stakes are returned |
 | Reconnection | Closing the app or losing network does not lose the match | Reopening shows the current board |
-| Points | 1,000 on joining, 200 a day, tables of 50, 200 and 1,000, 10% table fee | The ledger always sums to zero and balances never go below zero |
-| Friends | Private game by code or WhatsApp link | No effect on points or rating |
-| Leaderboards | Wins this week (Monday, Juba time) and rating after 5 ranked games | Friendly games are not counted |
+| Points | 1,000 on joining, 200 a day, stakes of 0 or 10 to 100,000, 10% table fee, winner takes the rest | The ledger always sums to zero and balances never go below zero |
+| Friends | Any game can be shared by link; private games are only reachable that way | Stake 0 games do not touch points or rating |
+| Leaderboards | Wins this week (Monday, Juba time) and rating after 5 ranked games | Friendly games are not counted, nor are rounds after the first 5 a day between the same two players |
 | Tournaments | Knockout for 4 to 128 players; Saturday Cup created every week for 19:00 Juba | Prizes paid equal entries plus bonus; too few players means full refunds |
 | Anti-cheat | Flags same device, same network, one-sided pairs, repeated early losses, robotic timing | Flags go to a person; nothing is punished automatically |
 | Admin | Players, flags, matches, tournaments, ledger check, action log | Every admin change is logged |

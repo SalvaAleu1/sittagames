@@ -8,11 +8,13 @@ JSON over HTTPS, signed in with an HTTP-only cookie. Changes must come from the 
 | POST /api/auth/password | player | Change password, returns a new recovery code |
 | GET /api/me | anyone | Player, balance, current match, next tournament |
 | POST /api/daily | player | Collect daily points |
-| POST, DELETE /api/queue | player | Search (repeat every 2.5 s to stay in the queue), stop |
-| POST /api/matches/friend, /api/matches/join | player | Create or join by code |
+| GET /api/rooms?seats=&max=&after= | anyone | Open games, 30 a page, plus your own |
+| POST /api/rooms | player | Schedule a game: `mode, seats, min, stake, startsAt, private` |
+| GET /api/rooms/:id | anyone | Waiting room. Polling it keeps a player present and starts a due round |
+| POST /api/rooms/:id | player | `{action}`: join, leave, ready, unready, start |
 | GET /api/matches/:id?since=seq | player | State plus events after `seq` |
 | POST /api/matches/:id/act | player | `{type: "roll"}` or `{type: "move", token}`, with `seq` |
-| POST /api/matches/:id/resign | player | Resign, or close an unused invitation |
+| POST /api/matches/:id/resign | player | Resign; the others play on |
 | GET /api/tournaments, /api/tournaments/:id | anyone | List, detail and bracket |
 | POST, DELETE /api/tournaments/:id | player | Enter, leave |
 | GET /api/leaderboard?board=week or rating | anyone | Top 100 |

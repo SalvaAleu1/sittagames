@@ -70,7 +70,7 @@ async function pairRound(db: PoolClient, t: Tournament, round: number) {
   const groups = new Map<number, string[]>();
   for (const p of alive) { const k = p.position >> round; groups.set(k, [...(groups.get(k) ?? []), p.user_id]); }
   for (const g of groups.values()) if (g.length === 2)
-    await createMatch(db, { kind: "tournament", mode: t.mode, p0: g[0], p1: g[1], tournamentId: t.id, round });
+    await createMatch(db, { kind: "tournament", mode: t.mode, players: g, rated: true, tournamentId: t.id, round });
   await db.query("UPDATE tournaments SET round=$2 WHERE id=$1", [t.id, round]);
 }
 
@@ -80,7 +80,7 @@ export async function stepTournament(id: string) {
     const t = await lock(db, id);
     if (!t) return;
     if (t.status === "open" && t.starts_at <= new Date()) {
-      await db.query("DELETE FROM queue WHERE user_id IN (SELECT user_id FROM tournament_players WHERE tournament_id=$1)", [id]);
+      await db.query("UPDATE room_members SET ready=false WHERE ready AND user_id IN (SELECT user_id FROM tournament_players WHERE tournament_id=$1)", [id]);
       const ps = await rows(`SELECT p.user_id FROM tournament_players p JOIN users u ON u.id=p.user_id WHERE p.tournament_id=$1 ORDER BY u.rating DESC, p.joined_at`, [id], db);
       if (ps.length < t.min_players) return callOff(db, t);
       const rounds = Math.ceil(Math.log2(ps.length)), order = bracketOrder(2 ** rounds);

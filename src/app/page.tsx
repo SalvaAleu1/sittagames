@@ -7,10 +7,11 @@ import { usePlayback } from "@/components/usePlayback";
 import { applyMove, applyRoll, newGame, suggestMove, type GameState } from "@/lib/engine";
 import { DAILY_POINTS, WELCOME_POINTS } from "@/lib/rules";
 
+const DEMO = [[21, 4, -1, 56], [30, 9, 0, -1], [40, 14, 53, -1], [3, 27, -1, 56]];
 /** The board on the front page plays itself, slowly. It holds still when reduced motion is on. */
 function Demo() {
-  const { tokens, dice, rolling, play } = usePlayback([[21, 4], [30, 9]]);
-  const state = useRef<GameState>({ ...newGame("quick", 0), tokens: [[21, 4], [30, 9]] });
+  const { tokens, dice, rolling, play } = usePlayback(DEMO);
+  const state = useRef<GameState>({ ...newGame("classic", 4, 0), tokens: DEMO });
   useEffect(() => {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let on = true;
@@ -29,7 +30,7 @@ function Demo() {
     })();
     return () => { on = false; };
   }, [play]);
-  return <Table tokens={tokens} view={0} dice={dice} rolling={rolling} turn={null} players={[{ name: "You" }, { name: "Your friend" }]} />;
+  return <Table corners={[0, 1, 2, 3]} tokens={tokens} view={0} dice={dice} rolling={rolling} turn={rolling} players={["You", "Achol", "Deng", "Nyandeng"].map((name) => ({ name }))} />;
 }
 export default function Home() {
   const { me } = useMe();
@@ -38,7 +39,7 @@ export default function Home() {
       <section className="hero">
         <div className="say">
           <h1><span>Roll a six.</span> <span>Bring them home.</span></h1>
-          <p>Ludo against real people, one on one. Play a quick game, climb the table, or enter the Saturday Cup.</p>
+          <p>The ludo you know, with 2, 3 or 4 people on their own phones. Set a time and a stake, or join a game that is waiting.</p>
           <div className="row">
             {me?.user ? <Link className="btn red big" href="/play">Go to play</Link> : <Link className="btn red big" href="/signup">Create free account</Link>}
             <Link className="btn line big" href="/practice">Practise first</Link>

@@ -1,82 +1,40 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { DieFace } from "@/components/Brand";
-import { Members, Problem, useAction, useMe } from "@/components/Shell";
-import { ApiError, call, MODES, num } from "@/lib/client";
-import type { Mode } from "@/lib/engine";
-import { feeFor, STAKES } from "@/lib/rules";
+import { useCallback, useEffect, useState } from "react";
+import { Loading, Problem, useAction, useMe } from "@/components/Shell";
+import { Seats } from "@/components/Seats";
+import { call, MODES, num, startsIn } from "@/lib/client";
+import type { RoomCard } from "@/lib/server/rooms";
 
-const ModePick = ({ mode, set }: { mode: Mode; set: (m: Mode) => void }) => (
-  <fieldset className="choices"><legend>Game length</legend>{(Object.keys(MODES) as Mode[]).map((m) => <button type="button" key={m} aria-pressed={mode === m} onClick={() => set(m)}><b>{MODES[m].name}</b><span>{MODES[m].about}</span></button>)}</fieldset>
-);
-export default () => <Members why="Log in to play ranked games"><Lobby /></Members>;
-function Lobby() {
-  const { me, refresh } = useMe(), user = me!.user!, router = useRouter();
-  const [mode, setMode] = useState<Mode>("quick"), [stake, setStake] = useState<number>(STAKES[0]), [searching, setSearching] = useState(false);
-  const daily = useAction(), friend = useAction(), join = useAction(), [error, setError] = useState("");
-  const live = me!.match?.status === "active" ? me!.match : null, short = user.balance < stake;
-  if (searching) return <Searching mode={mode} stake={stake} onStop={(e) => { setSearching(false); setError(e ?? ""); refresh(); }} />;
+type Card = RoomCard & { status?: string };
+const stakeText = (n: number) => (n ? `${num(n)} points` : "Friendly");
+const about = (r: Card) => `${r.host}, rated ${r.rating}. ${MODES[r.mode].name} game${r.round ? `, ${r.round} ${r.round === 1 ? "round" : "rounds"} played` : ""}`;
+
+/** Every open game with a free seat, soonest first. */
+export default function Play() {
+  const { me, refresh } = useMe(), router = useRouter(), daily = useAction(), join = useAction();
+  const [seats, setSeats] = useState(""), [max, setMax] = useState(""), [list, setList] = useState<Card[] | null>(null), [mine, setMine] = useState<Card[]>([]), [next, setNext] = useState<string | null>(null), [error, setError] = useState(""), [more, setMore] = useState(false), [older, setOlder] = useState<Card[]>([]);
+  const q = `rooms?seats=${seats}&max=${max === "mine" ? me?.user?.balance ?? "" : max}`;
+  const load = useCallback(async () => { try { const r = await call(q); setList(r.rooms); setMine(r.mine); setNext((n) => n ?? r.next); setError(""); } catch (e: any) { setError(e.message); } }, [q]);
+  useEffect(() => { setOlder([]); setNext(null); load(); const t = setInterval(() => { if (!document.hidden) load(); }, 5000); return () => clearInterval(t); }, [load]);
+  const shown = [...(list ?? []), ...older.filter((o) => !list?.some((r) => r.id === o.id))], user = me?.user;
+  const take = (id: string) => join.run(async () => { if (user) await call(`rooms/${id}`, "POST", { action: "join" }); router.push(`/room/${id}`); });
   return (
-    <div className="cols" style={{ display: "grid", gap: "1rem" }}>
-      <section className="panel">
-        <h1>Find an opponent</h1>
-        <ModePick mode={mode} set={setMode} />
-        <fieldset className="choices"><legend>Table</legend>{STAKES.map((s) => <button type="button" key={s} aria-pressed={stake === s} onClick={() => setStake(s)}><b>{num(s)}</b><span>points in</span></button>)}</fieldset>
-        <p className="soft">The winner gets {num(stake * 2 - feeFor(stake))} points. The other {num(feeFor(stake))} is the table fee.</p>
-        <Problem text={error} />
-        {live ? <Link className="btn red big" href={`/match/${live.id}`}>Return to your match</Link>
-          : <button className="btn red big" disabled={short} onClick={() => { setError(""); setSearching(true); }}>{short ? `You need ${num(stake)} points` : "Find opponent"}</button>}
-      </section>
-      <div style={{ display: "grid", gap: "1rem" }}>
-        {user.daily && <section className="panel pale"><div className="split"><div><h2>Today's points</h2><p>{me!.dailyPoints} points, once a day.</p></div><button className="btn small" disabled={daily.busy} onClick={() => daily.run(async () => { await call("daily", "POST"); await refresh(); })}>Collect</button></div><Problem text={daily.error} /></section>}
-        <section className="panel">
-          <h2>Play a friend</h2>
-          <p className="soft">No points or rating at stake.</p>
-          <button className="btn" disabled={friend.busy || !!live} onClick={() => friend.run(async () => router.push(`/match/${(await call("matches/friend", "POST", { mode })).id}`))}>Create a {MODES[mode].name.toLowerCase()} game</button>
-          <Problem text={friend.error} />
-          <form className="row" style={{ flexWrap: "nowrap" }} onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const code = new FormData(e.currentTarget).get("code"); join.run(async () => router.push(`/match/${(await call("matches/join", "POST", { code })).id}`)); }}>
-            <input name="code" aria-label="Game code" placeholder="Game code" maxLength={5} autoCapitalize="characters" autoComplete="off" /><button className="btn line" disabled={join.busy}>Join</button>
-          </form>
-          <Problem text={join.error} />
-        </section>
-        <section className="panel"><div className="split"><div><h2>Practice</h2><p className="soft">Play the computer. No points.</p></div><Link className="btn line small" href="/practice">Practise</Link></div></section>
-      </div>
-    </div>
-  );
-}
-function Searching({ mode, stake, onStop }: { mode: Mode; stake: number; onStop: (error?: string) => void }) {
-  const router = useRouter(), [secs, setSecs] = useState(0), [others, setOthers] = useState(0), [offline, setOffline] = useState(false);
-  const stop = useRef(onStop); stop.current = onStop;
-  useEffect(() => {
-    let on = true, found = false, t: ReturnType<typeof setTimeout>;
-    const began = Date.now(), clock = setInterval(() => setSecs(Math.floor((Date.now() - began) / 1000)), 500);
-    const ask = async () => {
-      if (!document.hidden) try {
-        const r = await call("queue", "POST", { mode, stake });
-        if (r.matchId) { found = true; if (on) router.push(`/match/${r.matchId}`); return; }
-        if (!on) return void call("queue", "DELETE").catch(() => {});
-        setOthers(r.online); setOffline(false);
-      } catch (e) {
-        if (!on) return;
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500) return stop.current(e.message);
-        setOffline(true);
-      }
-      if (on) t = setTimeout(ask, 2500);
-    };
-    ask();
-    return () => { on = false; clearTimeout(t); clearInterval(clock); if (!found) call("queue", "DELETE").catch(() => {}); };
-  }, [mode, stake, router]);
-  const n = (secs % 6) + 1;
-  return (
-    <section className="panel narrow search">
-      <div className="die seat0"><DieFace value={n} /></div>
-      <h1>Looking for an opponent</h1>
-      <p role="status">{offline ? "No connection. Trying again." : `${MODES[mode].name} game at the ${num(stake)} table. ${secs} ${secs === 1 ? "second" : "seconds"}.`}</p>
-      <p className="soft">{others ? `${others} other ${others === 1 ? "player is" : "players are"} searching now.` : "Nobody else is searching right now."}</p>
-      {secs >= 30 && <p>It is quiet at the moment. Stop searching to invite a friend, or keep this screen open.</p>}
-      <button className="btn line" onClick={() => onStop()}>Stop searching</button>
-    </section>
+    <>
+      <div className="head"><h1>Games</h1><Link className="btn red" href="/new">Schedule a game</Link></div>
+      {user?.daily && <section className="panel pale"><div className="split"><div><h2>Today&apos;s points</h2><p>{me!.dailyPoints} points, once a day.</p></div><button className="btn small" disabled={daily.busy} onClick={() => daily.run(async () => { await call("daily", "POST"); await refresh(); })}>Collect</button></div><Problem text={daily.error} /></section>}
+      {mine.length > 0 && <><h2>Your games</h2>{mine.map((r) => <Link key={r.id} href={`/room/${r.id}`} className="game-card mine"><span className="stake">{stakeText(r.stake)}</span><span className="time">{r.status === "playing" ? `Round ${r.round} on` : startsIn(r.starts_at)}</span><small>{MODES[r.mode].name} game{r.host === user?.username ? ", hosted by you" : `, hosted by ${r.host}`}</small><Seats taken={r.players} of={r.seats} /></Link>)}</>}
+      <div className="head"><h2>Open to join</h2></div>
+      <div className="filters"><select aria-label="Number of players" value={seats} onChange={(e) => setSeats(e.target.value)}><option value="">Any players</option>{[2, 3, 4].map((n) => <option key={n} value={n}>{n} players</option>)}</select>
+        <select aria-label="Highest stake" value={max} onChange={(e) => setMax(e.target.value)}><option value="">Any stake</option>{user && <option value="mine">Stakes I can afford</option>}<option value="0">Friendly only</option>{[100, 500, 1000].map((n) => <option key={n} value={n}>Up to {num(n)}</option>)}</select></div>
+      <Problem text={error || join.error} />
+      {!list ? !error && <Loading /> : !shown.length ? <section className="panel"><h2>No open games{seats || max ? " match that" : " right now"}</h2><p>Schedule one and send the link to your friends. Anyone online will see it here too.</p><div className="row"><Link className="btn" href="/new">Schedule a game</Link><Link className="btn line" href="/practice">Practise</Link></div></section>
+        : shown.map((r) => (
+          <article key={r.id} className="game-card"><span className="stake">{stakeText(r.stake)}</span><span className="time">{startsIn(r.starts_at)}</span><small>{about(r)}</small><Seats taken={r.players} of={r.seats} />
+            <Link href={`/room/${r.id}`} style={{ fontSize: ".9rem" }}>Details</Link><button className="btn small act" disabled={join.busy} onClick={() => take(r.id)}>Join</button></article>))}
+      {next && <button className="btn line" disabled={more} onClick={async () => { setMore(true); try { const r = await call(`${q}&after=${encodeURIComponent(next)}`); setOlder((o) => [...o, ...r.rooms]); setNext(r.next ?? ""); } catch (e: any) { setError(e.message); } setMore(false); }}>Show more games</button>}
+      <section className="panel"><div className="split"><div><h2>Practice</h2><p className="soft">Play the computer. No points.</p></div><Link className="btn line small" href="/practice">Practise</Link></div></section>
+    </>
   );
 }

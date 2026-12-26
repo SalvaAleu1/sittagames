@@ -11,4 +11,4 @@ export function dieFor(seed: string, roll: number): number {
   for (let round = 0; ; round++)
     for (const b of hmac(seed, `roll:${roll}:${round}`)) if (b < 252) return (b % 6) + 1; // no modulo bias
 }
-export const firstSeat = (seed: string): Seat => (hmac(seed, "first")[0] % 2) as Seat;
+export const firstSeat = (seed: string, players: number): Seat => hmac(seed, "first").readUInt32BE(0) % players;

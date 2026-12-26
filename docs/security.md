@@ -12,7 +12,7 @@
 ## Known limits
 
 - Anyone with direct database access could read a live match's seed. Limit who has it.
-- Device checks use a cookie, so clearing it or using a second phone gets past them. That is why pair limits and result patterns are checked too.
+- Device checks use a cookie, so clearing it or using a second phone gets past them. That is why rating limits per pair and result patterns are checked too.
 - A careful bot that imitates human timing will not be flagged by timing alone.
 - The content policy allows inline scripts, which Next.js needs for static pages.
 - There is no two-step login for admins. Use a long, unique password.
