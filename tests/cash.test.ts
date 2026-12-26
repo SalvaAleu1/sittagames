@@ -237,15 +237,64 @@ const today = async () => (await one("SELECT (now() AT TIME ZONE 'Africa/Juba'):
     expect(p.withdraw_fees - before.withdraw_fees).toBe(20000);
   });
 
+  it("runs cash football only when it is allowed, and pays from the server's own record", async () => {
+    const F = await import("@/lib/server/football"), Q = await import("@/lib/server/squads"), { Recorder } = await import("@/lib/server/relay"), { botInput } = await import("@/lib/football/bot"), { newMatch, step, T, PHASE, result } = await import("@/lib/football/engine"), { configOf, pack } = await import("@/lib/football/log"), { COMPETITIONS } = await import("@/lib/football/teams");
+    const ids = COMPETITIONS[1].teams.slice(0, 4), article = `===First-team squad===\n{{Fs start}}\n${Array.from({ length: 24 }, (_, i) => `{{Fs player|no=${i + 1}|pos=${i < 2 ? "GK" : ["DF", "MF", "FW"][i % 3]}|name=[[Man ${i}]]}}`).join("\n")}\n{{Fs end}}`;
+    await Q.refreshSquads(ids, async (t) => new Map(t.map((x) => [x, { title: x, revisions: [{ revid: 1, timestamp: "2026-12-01T00:00:00Z", slots: { main: { content: article } } }] }])));
+    const a = await player(), b = await player(); await pay(a, 5000); await pay(b, 5000);
+    const make = { team: ids[0], form: "4-3-3", half: 1, knockout: false, private: false, stake: 2000, currency: "TEST" as const };
+    await expect(F.createGame(a, make)).rejects.toThrow("not open"); await C.changeSettings(boss, { football: true });
+    await expect(F.createGame(a, { ...make, stake: 9000 })).rejects.toThrow("need 9000");
+    const open = async () => { const { id } = await F.createGame(a, make); await F.joinGame(b, id, { team: ids[1], form: "4-4-2" }); expect(await money(a)).toBe(await money(a)); await F.viewGame(id, a); await F.viewGame(id, b); return id; };
+    const record = async (id: string, upTo = [1e9, 1e9]) => { const g = await one<any>("SELECT * FROM football_games WHERE id=$1", [id]), c = configOf(g), s = newMatch(g.seed, c), logs: [number[], number[]] = [[], []]; while (s[T.phase] !== PHASE.full) { const x = botInput(s, 0, 1), y = botInput(s, 1, 1); logs[0].push(x); logs[1].push(y); step(s, c, x, y); }
+      for (const k of [0, 1] as const) { const r = new Recorder(id, k, 0, async (start, len, data) => { await rows("INSERT INTO football_inputs (game_id,seat,start,len,data) VALUES ($1,$2,$3,$4,$5)", [id, k, start, len, data]); }), all = logs[k].slice(0, upTo[k]); for (let i = 0; i < all.length; i += 40) { r.hear(`i|${Math.max(0, i - 6)}|0|0|0|${pack(all, Math.min(i + 40, all.length), Math.max(0, i - 6))}`); if (i % 400 === 0) await r.flush(); } r.hear("i|0|0|0|0|1*9"); await r.flush(); } return { r: result(s), logs }; };
+    let id = await open(); expect(await money(a)).toBe(3000); expect((await C.position("TEST")).games).toBe(4000); expect((await F.viewGame(id, a)).knockout).toBe(true);
+    // A typed-in result changes nothing: only the server's record counts.
+    await F.report(a, id, ["1*9", "1*9"]); expect((await F.viewGame(id, a)).status).toBe("live");
+    const { r } = await record(id); const v = await F.viewGame(id, b); expect(v).toMatchObject({ status: "done", result: { home: r.home, away: r.away, winner: r.winner } });
+    expect([await money(a), await money(b)]).toEqual(r.winner === 0 ? [6600, 3000] : [3000, 6600]); await sound();
+    // Going quiet while losing does not save the stake.
+    id = await open(); await record(id, [900, 860]); const before = await money(a);
+    await expect(F.claim(a, id)).rejects.toThrow("still connected");
+    await rows("UPDATE football_games SET started_at=now()-interval '3 minutes' WHERE id=$1", [id]); await rows("UPDATE football_inputs SET at=now()-interval '1 minute' WHERE game_id=$1 AND seat=1", [id]);
+    await expect(F.claim(b, id)).rejects.toThrow("still connected"); await F.claim(a, id); await F.claim(a, id);
+    expect((await F.viewGame(id, a)).result).toMatchObject({ home: 3, away: 0, winner: 0 }); expect(await money(a)).toBe(before + 3600); await sound();
+    // If both lines died together, both stakes go back.
+    await pay(b, 5000); id = await open(); const was = await money(a); await record(id, [500, 498]); await rows("UPDATE football_games SET started_at=now()-interval '3 minutes' WHERE id=$1", [id]); await rows("UPDATE football_inputs SET at=now()-interval '1 minute' WHERE game_id=$1", [id]);
+    expect((await F.viewGame(id, a)).status).toBe("void"); expect(await money(a)).toBe(was + 2000); await sound();
+    // A cup for four: everyone pays when it fills, the winner takes the pot less 10%.
+    const four = [a, b, await player(), await player()]; for (const p of four.slice(2)) await pay(p, 5000); const start = await Promise.all(four.map((p) => money(p)));
+    const cup = await F.createCup(a, { competition: "england", size: 4, half: 1, private: false, team: ids[0], stake: 1000, currency: "TEST" }); for (let i = 1; i < 4; i++) await F.joinCup(four[i], cup.id, ids[i]);
+    expect(await Promise.all(four.map((p) => money(p)))).toEqual(start.map((x) => x - 1000));
+    for (let round = 1; round <= 2; round++) for (const g of await rows("SELECT id,home,away FROM football_games WHERE cup_id=$1 AND round=$2", [cup.id, round])) { const h = four.find((p) => p.id === g.home)!, w = four.find((p) => p.id === g.away)!; await F.viewGame(g.id, h); await F.viewGame(g.id, w); await record(g.id); await F.report(h, g.id, ["", ""]); expect((await F.viewGame(g.id, h)).status).toBe("done"); }
+    const end = await Promise.all(four.map((p) => money(p))); expect(end.map((x, i) => x - start[i]).sort((x, y) => x - y)).toEqual([-1000, -1000, -1000, 2600]); await sound();
+    // Leaving gives the other player the win.
+    id = await open(); const w = await money(b); await F.leaveGame(a, id); expect(await money(b)).toBe(w + 3600); await sound();
+    expect((await C.report(boss, { from: await today(), to: await today() })).business!.rounds).toBeGreaterThanOrEqual(3);
+  }, 60000);
+
   it("goes live only with a licence, starts from zero and leaves test money behind", async () => {
     const u = await player(); await pay(u, 9000);
     const lic = { licenceNo: "NCA-1", licenceBy: "Authority", licenceUntil: "2030-01-01", password: "password123" };
+    // Every item on the checklist must be done first.
+    await expect(C.goLive(boss, lic)).rejects.toThrow("Not ready yet");
+    process.env.APP_SECRET ??= "test-secret"; const T = await import("@/lib/server/totp"), B = await import("@/lib/server/backup"), step = () => Math.floor(Date.now() / 30000);
+    const on = async (x: U) => { const { secret } = await T.begin(x.id, x.username); await expect(T.confirm(x.id, "000000")).rejects.toThrow("wrong"); await T.confirm(x.id, T.codeAt(secret, step())); return secret; };
+    const secret = await on(boss);
+    await expect(auth.logIn(boss.username, "password123", { ip: "10.1.1.1", device: crypto.randomUUID() })).rejects.toThrow("6-digit");
+    await expect(auth.logIn(boss.username, "password123", { ip: "10.1.1.1", device: crypto.randomUUID() }, T.codeAt(secret, step()))).rejects.toThrow("already used");
+    await rows("UPDATE users SET totp_step=0 WHERE id=$1", [boss.id]); expect(await auth.logIn(boss.username, "password123", { ip: "10.1.1.1", device: crypto.randomUUID() }, T.codeAt(secret, step()))).toBeTruthy();
+    expect((await one("SELECT totp_secret FROM users WHERE id=$1", [boss.id])).totp_secret).not.toContain(secret);
+    await expect(B.backup(boss, "wrong")).rejects.toThrow("wrong"); const { gunzipSync } = await import("node:zlib"), saved = JSON.parse(gunzipSync(await B.backup(boss, "password123")).toString()); expect(saved.tables.ledger_entries.length).toBeGreaterThan(20); expect(saved.tables.sessions).toBeUndefined();
+    await C.changeSettings(boss, { support_phone: "+211 912 000 000", hosting_paid: true });
+    expect((await C.readiness()).filter((x) => x.must && !x.ok)).toEqual([]);
+    await rows("DELETE FROM rate_limits");
     await expect(C.goLive(boss, { ...lic, licenceUntil: "2020-01-01" })).rejects.toThrow("still be valid");
     await C.goLive(boss, lic);
-    expect(await C.settings()).toMatchObject({ stage: "SSP", open: false });
+    expect(await C.settings()).toMatchObject({ stage: "SSP", open: true });
+    const first = await C.requestDeposit(u, 1000); await expect(C.settle(konyo, { type: "deposit", code: first.code, ...id4 })).rejects.toThrow("two-step"); await C.cancelCode(u, first.id); await on(konyo);
     expect(await money(u, "SSP")).toBe(0);
     expect(await C.position("SSP")).toMatchObject({ cash: 0, owed: 0, margin: 0, gap: 0 });
-    await C.changeSettings(boss, { open: true });
     const r = await pay(u, 9000);
     expect(r.receipt).toMatch(/^D\d+$/);
     await expect(C.changeAgent(boss, konyo.id, { action: "remove", reason: "Left" })).rejects.toThrow("still holds SSP 9,000");

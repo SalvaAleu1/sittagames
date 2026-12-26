@@ -9,12 +9,13 @@ const TEXT = { signup: ["Create your account", "Create account"], login: ["Log i
 export function AuthForm({ kind }: { kind: keyof typeof TEXT }) {
   const router = useRouter(), q = useSearchParams(), next = safeNext(q.get("next")), keep = q.get("next") ? `?next=${encodeURIComponent(next)}` : "";
   const { refresh } = useMe(), { busy, error, run } = useAction();
-  const [recovery, setRecovery] = useState(""), [show, setShow] = useState(false);
+  const [recovery, setRecovery] = useState(""), [show, setShow] = useState(false), [step, setStep] = useState(false);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     run(async () => {
-      const r = await call(`auth/${kind}`, "POST", { username: f.get("username"), password: f.get("password"), ...(kind === "signup" ? { adult: f.get("adult") === "on" } : {}), ...(kind === "recover" ? { code: f.get("code") } : {}) });
+      const r = await call(`auth/${kind}`, "POST", { username: f.get("username"), password: f.get("password"), ...(kind === "signup" ? { adult: f.get("adult") === "on" } : {}), ...(kind === "recover" ? { code: f.get("code") } : {}), ...(step ? { step: f.get("step") } : {}) }).catch((e) => { if (e.code === "totp" && !step) { setStep(true); return null; } throw e; });
+      if (!r) return;
       if (r.recovery) setRecovery(r.recovery); else router.push(next);
       await refresh();
     });
@@ -29,6 +30,7 @@ export function AuthForm({ kind }: { kind: keyof typeof TEXT }) {
         <label className="field">{kind === "recover" ? "New password" : "Password"}<input name="password" type={show ? "text" : "password"} autoComplete={kind === "login" ? "current-password" : "new-password"} required />{kind !== "login" && <small>At least 8 characters.</small>}</label>
         <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />Show password</label>
         {kind === "signup" && <label className="check"><input type="checkbox" name="adult" /><span>I am 13 or older and accept the <Link href="/terms">terms</Link>.</span></label>}
+        {step && <label className="field">6-digit code<input name="step" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={7} /><small>From your authenticator app.</small></label>}
         <Problem text={error} />
         <button className="btn red big" disabled={busy}>{busy ? "One moment" : TEXT[kind][1]}</button>
       </form>

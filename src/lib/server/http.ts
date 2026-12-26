@@ -39,6 +39,7 @@ export function api(handler: (c: Ctx<any>) => Promise<Result>, opts: { auth?: "p
           return p.data as any;
         },
       });
+      if (out instanceof Response) return out;
       const hasSession = out && "__session" in out;
       const res = NextResponse.json(hasSession ? out.json : out, { headers });
       const cookie = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" && !process.env.INSECURE_COOKIES, path: "/" };

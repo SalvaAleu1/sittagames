@@ -14,6 +14,12 @@ Closing cash stops deposits and cash games. Withdrawals always work. In SSP, cas
 
 **Do not switch to SSP without a licence.** Section 340 of the Penal Code Act 2008 makes it an offence to keep, or help run, a public gaming house without a licence or permission. That reaches agents as well.
 
+## Turning it on
+
+Money, Settings shows a checklist. The button works only when every needed item is done: two-step login for the owner, an active agent, a support phone number, paid hosting, a backup from the last 7 days and balanced books. Then enter the licence and confirm. Cash opens at once. TEST is now called training and is only for practising with agents.
+
+Football stakes in cash have their own switch, off by default. See [football.md](football.md).
+
 ## Flow
 
 1. Deposit: the player makes an 8-digit code (48 hours). The agent enters it, checks ID on the first visit, counts the cash and confirms. The wallet changes and a receipt number is issued.
@@ -61,5 +67,5 @@ Net margin = fees less taxes, commission and costs recorded. Points, TEST and SS
 - Licence, and written confirmation of the tax base and rates. Press reports of the Financial Act 2024/2025 give a 24% gross gaming tax, a 10% excise and a 20% royalty on platform vendors. The 34% guide in Settings is a placeholder.
 - Legal review of the terms, privacy page and agent agreement.
 - Paid hosting: Vercel's free plan is for non-commercial use, and Neon's free plan keeps only a short restore window. Add daily backups kept elsewhere.
-- Two-step login for the owner and agents, and an outside security review.
-- A support phone line shown on the site.
+- An outside security review. (Two-step login is built. The owner cannot go live without it and agents cannot serve real money without it.)
+- A support phone line. Enter it under Money, Settings. It appears on the Help page.

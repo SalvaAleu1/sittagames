@@ -12,8 +12,12 @@
 ## Football
 
 - Each phone sends both players' inputs at the end. The server plays the match again from them, so a score cannot be typed in. If the two reports differ, a friendly is cancelled and a cup game is played again.
-- A changed app could still press buttons faster or more accurately than a person. That is one reason football has no stakes.
+- A changed app could still press buttons faster or more accurately than a person. Cash football is off until the owner allows it.
 - The relay accepts only the two players of a live game, from this site, at up to 90 messages a second.
+
+## Two-step login
+
+Authenticator codes (RFC 6238), secret encrypted with APP_SECRET, each code works once. If an agent loses their phone, the admin resets it under Admin, Players. If the owner loses theirs, use the written key in a new app. As a last resort: `UPDATE users SET totp_on=false, totp_secret=NULL WHERE username='...'`. Changing APP_SECRET also breaks every saved key.
 
 ## Known limits
 

@@ -15,6 +15,7 @@ import { agentCash, audit, post, wallet, withdrawHold } from "./ledger";
 export interface Settings {
   stage: Cash; open: boolean; licence_no: string | null; licence_by: string | null; licence_until: Date | null; live_at: Date | null;
   min_deposit: number; max_deposit: number; min_withdraw: number; min_stake: number; max_stake: number; tax_percent: number;
+  football: boolean; support_phone: string | null; support_whatsapp: string | null; support_email: string | null; hosting_paid: boolean;
 }
 export const settings = async (db?: Db) => (await one<Settings>("SELECT * FROM cash_settings", [], db))!;
 const say = (n: number) => `SSP ${Math.abs(n).toLocaleString("en-GB")}`;
@@ -148,9 +149,9 @@ export const listCounters = () => rows("SELECT counter,town,address,phone FROM a
 /** What the menus need: whether cash is on, and which side of the counter this person is on. */
 export async function cashStatus(userId?: string) {
   const s = await settings();
-  if (!userId) return { stage: s.stage, open: s.open, balance: 0, agent: false, wallet: false };
+  if (!userId) return { stage: s.stage, open: s.open, football: s.football, balance: 0, agent: false, wallet: false, limits: [s.min_stake, s.max_stake] };
   const r = await one(`SELECT (SELECT balance FROM accounts WHERE id=$2) AS balance, EXISTS (SELECT 1 FROM agents WHERE user_id=$1 AND status<>'removed') AS agent, EXISTS (SELECT 1 FROM cash_profiles WHERE user_id=$1) AS wallet`, [userId, wallet(s.stage, userId)]);
-  return { stage: s.stage, open: s.open, balance: r.balance ?? 0, agent: r.agent as boolean, wallet: r.wallet as boolean };
+  return { stage: s.stage, open: s.open, football: s.football, limits: [s.min_stake, s.max_stake], balance: r.balance ?? 0, agent: r.agent as boolean, wallet: r.wallet as boolean };
 }
 
 // ---- Agents ----
@@ -159,6 +160,7 @@ export interface Agent { user_id: string; full_name: string; counter: string; to
 async function agentOf(user: User, db?: Db, working = true) {
   const a = await one<Agent>(`SELECT * FROM agents WHERE user_id=$1${db && working ? " FOR UPDATE" : ""}`, [user.id], db);
   if (!a || a.status === "removed") throw new AppError(404, "Not found.");
+  if (working && (await one("SELECT (c.stage='SSP' AND NOT u.totp_on) AS bare FROM cash_settings c, users u WHERE u.id=$1", [user.id], db)).bare) throw new AppError(403, "Turn on two-step login under You before you handle real money.", "totp-needed");
   if (working && a.status !== "active") throw new AppError(403, `Your counter is suspended${a.status_reason ? `: ${a.status_reason}` : ""}. Contact head office.`);
   return a;
 }
@@ -353,38 +355,58 @@ export async function officeEntry(admin: User, r: { kind: "capital-in" | "capita
     await trail(db, admin.id, { "capital-in": "Put capital in", "capital-out": "Took capital back", tax: "Paid tax", commission: "Paid agent commission", expense: "Paid expense", profit: "Took profit" }[r.kind], `#${e.id}`, `${say(r.amount)}: ${r.note}`);
   });
 }
-export async function changeSettings(admin: User, r: Partial<Record<"min_deposit" | "max_deposit" | "min_withdraw" | "min_stake" | "max_stake" | "tax_percent", number>> & { open?: boolean }) {
+export async function changeSettings(admin: User, r: Partial<Record<"min_deposit" | "max_deposit" | "min_withdraw" | "min_stake" | "max_stake" | "tax_percent", number>> & Partial<Record<"support_phone" | "support_whatsapp" | "support_email", string | null>> & { open?: boolean; football?: boolean; hosting_paid?: boolean }) {
   const s = await settings();
   if (r.open && s.stage === "SSP" && s.licence_until! < new Date()) throw new AppError(409, "The licence date has passed. Record the renewed licence first.");
   const n = { ...s, ...r };
   if (n.min_deposit > n.max_deposit || n.min_stake > n.max_stake) throw new AppError(400, "A minimum cannot be above its maximum.");
   await tx(async (db) => {
-    await db.query("UPDATE cash_settings SET open=$1,min_deposit=$2,max_deposit=$3,min_withdraw=$4,min_stake=$5,max_stake=$6,tax_percent=$7", [n.open, n.min_deposit, n.max_deposit, n.min_withdraw, n.min_stake, n.max_stake, n.tax_percent]);
+    await db.query("UPDATE cash_settings SET open=$1,min_deposit=$2,max_deposit=$3,min_withdraw=$4,min_stake=$5,max_stake=$6,tax_percent=$7,football=$8,hosting_paid=$9,support_phone=$10,support_whatsapp=$11,support_email=$12", [n.open, n.min_deposit, n.max_deposit, n.min_withdraw, n.min_stake, n.max_stake, n.tax_percent, n.football, n.hosting_paid, n.support_phone || null, n.support_whatsapp || null, n.support_email || null]);
     await trail(db, admin.id, r.open === undefined ? "Changed cash settings" : r.open ? "Opened cash" : "Closed cash", s.stage === "TEST" ? "Test money" : "Real money", JSON.stringify(r));
   });
+}
+/** What must be true before real money can be turned on. */
+export async function readiness() {
+  const s = await settings(), r = await one(`SELECT (SELECT count(*) FROM agents WHERE status='active')::int AS agents, (SELECT bool_and(totp_on) FROM users WHERE role='admin') AS owner, (SELECT count(*) FROM agents a JOIN users u ON u.id=a.user_id WHERE a.status='active' AND NOT u.totp_on)::int AS bare, (SELECT max(at) FROM backups) AS backup`);
+  const books = [await audit("points"), await audit("TEST"), await audit("SSP")].every((x) => x.ok), site = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+  return [
+    { key: "owner", label: "Two-step login is on for you", ok: !!r.owner, must: true, how: "Turn it on under You." },
+    { key: "agents", label: r.agents ? `${r.agents} active ${r.agents === 1 ? "agent" : "agents"}` : "At least one active agent", ok: r.agents > 0, must: true, how: "Add one under Agents." },
+    { key: "support", label: "A support phone number players can call", ok: !!s.support_phone, must: true, how: "Add it under Contacts below." },
+    { key: "hosting", label: "Paid hosting for a business", ok: s.hosting_paid, must: true, how: "Vercel's free plan is not for commercial use. Upgrade Vercel and Neon, then tick this under Contacts below." },
+    { key: "backup", label: "A backup from the last 7 days", ok: !!r.backup && Date.now() - +new Date(r.backup) < 7 * 86400000, must: true, how: "Download one below and keep it somewhere safe." },
+    { key: "books", label: "All books balance", ok: books, must: true, how: "Stop and investigate." },
+    { key: "bare", label: "Two-step login is on for every agent", ok: r.agents > 0 && r.bare === 0, must: false, how: "Agents cannot serve real money until they turn it on." },
+    { key: "domain", label: "Your own domain is connected", ok: !!site && !/vercel\.app/.test(site), must: false, how: "Buy sittagames.com, add it in Vercel and set NEXT_PUBLIC_SITE_URL." },
+    { key: "football", label: "Cash football is allowed", ok: s.football, must: false, how: "Read the note beside its switch first." },
+  ];
 }
 /** Switches from test money to real pounds, once, with a licence on record. Test money does not carry over. */
 export async function goLive(admin: User, r: { licenceNo: string; licenceBy: string; licenceUntil: string; password: string }) {
   await confirmPassword(admin, r.password);
+  if ((await settings()).stage === "TEST") { const missing = (await readiness()).filter((x) => x.must && !x.ok); if (missing.length) throw new AppError(409, `Not ready yet: ${missing.map((x) => x.label.toLowerCase()).join(", ")}.`); }
   if (new Date(r.licenceUntil) <= new Date()) throw new AppError(400, "The licence must still be valid.");
   await tx(async (db) => {
     const s = await one<Settings>("SELECT * FROM cash_settings FOR UPDATE", [], db);
     if (s!.stage === "SSP") { await db.query("UPDATE cash_settings SET licence_no=$1,licence_by=$2,licence_until=$3", [r.licenceNo, r.licenceBy, r.licenceUntil]); return trail(db, admin.id, "Updated licence", r.licenceNo, `${r.licenceBy}, until ${r.licenceUntil}`); }
-    if (await one("SELECT 1 FROM matches WHERE status='active' AND currency='TEST'", [], db)) throw new AppError(409, "A test-money game is still running. Wait for it to finish.");
+    if (await one("SELECT 1 FROM matches WHERE status='active' AND currency='TEST' UNION ALL SELECT 1 FROM football_games WHERE status='live' AND currency='TEST' UNION ALL SELECT 1 FROM football_cups WHERE status='running' AND currency='TEST'", [], db)) throw new AppError(409, "A test-money game is still running. Wait for it to finish.");
     for (const w of await rows("SELECT * FROM withdrawals WHERE status='waiting' FOR UPDATE", [], db)) await returnWithdrawal(db, w, "cancelled");
     await db.query("UPDATE deposits SET status='cancelled' WHERE status='waiting'");
     await db.query("UPDATE cash_moves SET status='cancelled', closed_by=$1, closed_at=now() WHERE status='waiting'", [admin.id]);
     await db.query("UPDATE rooms SET status='closed', closed_at=now(), kickoff_at=NULL WHERE currency='TEST' AND status<>'closed'");
+    await db.query("UPDATE football_games SET status='void', end_reason='closed', finished_at=now() WHERE currency='TEST' AND status IN ('open','ready')");
+    await db.query("UPDATE football_cups SET status='cancelled', finished_at=now() WHERE currency='TEST' AND status='open'");
     // Real money starts with a fresh ID check for everyone.
     await db.query("UPDATE cash_profiles SET checked_at=NULL, checked_by=NULL, id_type=NULL, id_last4=NULL");
-    await db.query("UPDATE cash_settings SET stage='SSP', open=false, licence_no=$1,licence_by=$2,licence_until=$3, live_at=now(), live_by=$4", [r.licenceNo, r.licenceBy, r.licenceUntil, admin.id]);
+    await db.query("UPDATE cash_settings SET stage='SSP', open=true, licence_no=$1,licence_by=$2,licence_until=$3, live_at=now(), live_by=$4", [r.licenceNo, r.licenceBy, r.licenceUntil, admin.id]);
     await trail(db, admin.id, "Switched to real money", r.licenceNo, `${r.licenceBy}, until ${r.licenceUntil}`);
   });
 }
 /** The live picture for the owner. */
 export async function dashboard() {
   const s = await settings(), cur = s.stage;
-  const [p, check, agents, feed, moves, counts, office] = await Promise.all([
+  const [ready, p, check, agents, feed, moves, counts, office] = await Promise.all([
+    readiness(),
     position(cur), audit(cur),
     rows(`SELECT a.user_id AS id,u.username,a.full_name,a.counter,a.town,a.address,a.phone,a.status,a.status_reason,a.cash_limit,coalesce(-x.balance,0)::bigint AS cash,
         coalesce(d.n,0)::int AS deposit_n,coalesce(d.total,0)::bigint AS deposits,coalesce(w.n,0)::int AS paid_n,coalesce(w.total,0)::bigint AS paid,
@@ -398,7 +420,7 @@ export async function dashboard() {
     rows(`SELECT c.id,c.expected,c.counted,c.note,c.at,a.counter,a.town,a.full_name FROM cash_counts c JOIN agents a ON a.user_id=c.agent_id WHERE c.currency=$1 AND c.expected<>c.counted AND c.seen_at IS NULL ORDER BY c.at DESC`, [cur]),
     rows("SELECT id,kind,amount,note,at FROM office_entries WHERE currency=$1 ORDER BY id DESC LIMIT 15", [cur]),
   ]);
-  return { settings: s, position: p, check, taxGuide: Math.round((p.fees * s.tax_percent) / 100), agents, feed, moves, counts, office };
+  return { settings: s, ready, position: p, check, taxGuide: Math.round((p.fees * s.tax_percent) / 100), agents, feed, moves, counts, office };
 }
 export async function seenCount(admin: User, id: number, note: string) {
   await tx(async (db) => {
@@ -450,7 +472,7 @@ export async function report(user: User, r: { from: string; to: string; agent?: 
         coalesce(-sum(e.amount) FILTER (WHERE t.kind='tax' AND e.account_id='spent:'||$1),0)::bigint AS tax, coalesce(-sum(e.amount) FILTER (WHERE t.kind='commission' AND e.account_id='spent:'||$1),0)::bigint AS commission,
         coalesce(-sum(e.amount) FILTER (WHERE t.kind='expense' AND e.account_id='spent:'||$1),0)::bigint AS expense, coalesce(-sum(e.amount) FILTER (WHERE e.account_id='drawn:'||$1),0)::bigint AS profit_taken
       FROM ledger_entries e JOIN ledger_tx t ON t.id=e.tx_id WHERE t.created_at >= $2 AND t.created_at < $3 AND (e.account_id LIKE 'fees:%' OR e.account_id LIKE 'spent:%' OR e.account_id LIKE 'drawn:%')`, [cur, range.a, range.b]);
-    const { n } = await one("SELECT count(*)::int AS n FROM matches WHERE currency=$1 AND status='finished' AND finished_at >= $2 AND finished_at < $3", [cur, range.a, range.b]);
+    const { n } = await one("SELECT (SELECT count(*) FROM matches WHERE currency=$1 AND status='finished' AND finished_at >= $2 AND finished_at < $3)::int + (SELECT count(*) FROM football_games WHERE currency=$1 AND stake>0 AND status='done' AND finished_at >= $2 AND finished_at < $3)::int AS n", [cur, range.a, range.b]);
     business = { ...b, rounds: n, margin: b.game_fees + b.withdraw_fees - b.tax - b.commission - b.expense };
   }
   const by = await one("SELECT username FROM users WHERE id=$1", [user.id]);

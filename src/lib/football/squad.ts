@@ -61,3 +61,11 @@ export function pickEleven(squad: Player[], form: string): Player[] {
   return out;
 }
 export const short = (name: string) => { const w = name.split(" "); return w.length < 2 ? name : /^(van|von|de|da|di|dos|do|del|della|el|al|le|la|ter|ten|den|mac|san|bin|abu)$/i.test(w[w.length - 2]) && w.length > 2 ? w.slice(-2).join(" ") : /^(jr\.?|júnior|junior|filho|neto|ii|iii)$/i.test(w[w.length - 1]) ? w.slice(-2).join(" ") : w[w.length - 1]; };
+
+/** The eleven followed by up to twelve substitutes, with every position covered. */
+export function matchday(squad: Player[], eleven: Player[]): Player[] {
+  const left = squad.filter((p) => !eleven.some((e) => e.name === p.name)).sort((a, b) => (a.n ?? 99) - (b.n ?? 99)), bench: Player[] = [];
+  for (const [pos, n] of [["GK", 1], ["DF", 4], ["MF", 4], ["FW", 3]] as const) bench.push(...left.filter((p) => p.pos === pos).slice(0, n));
+  for (const p of left) if (bench.length < 12 && p.pos !== "GK" && !bench.includes(p)) bench.push(p);
+  return [...eleven, ...bench];
+}

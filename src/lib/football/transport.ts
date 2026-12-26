@@ -2,14 +2,14 @@
 /** Carries messages to the other phone: through the server at first, and directly between the phones when that works. */
 export class Line {
   private ws: WebSocket | null = null; private pc: RTCPeerConnection | null = null; private dc: RTCDataChannel | null = null; private closed = false; private tries = 0; private timer?: ReturnType<typeof setTimeout>;
-  constructor(private game: string, private seat: number, private onText: (t: string) => void, private onOpen: () => void) { this.connect(); }
+  constructor(private game: string, private seat: number, private onText: (t: string) => void, private onOpen: () => void, private peerToPeer = true) { this.connect(); }
   get direct() { return this.dc?.readyState === "open"; }
   get open() { return this.direct || this.ws?.readyState === 1; }
   private connect() {
     if (this.closed) return;
     const base = process.env.NEXT_PUBLIC_RELAY_URL || `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/football/relay`;
     const ws = (this.ws = new WebSocket(`${base}?game=${this.game}&seat=${this.seat}`));
-    ws.onmessage = (e) => { const t = String(e.data); if (t === "w") { this.tries = 0; this.onOpen(); } else if (t.startsWith("r|")) this.signal(JSON.parse(t.slice(2))); else { if (this.seat === 0 && t.startsWith("h|") && !this.direct) this.offer(); this.onText(t); } };
+    ws.onmessage = (e) => { const t = String(e.data); if (t === "w") { this.tries = 0; this.onOpen(); } else if (t.startsWith("r|")) this.signal(JSON.parse(t.slice(2))); else { if (this.seat === 0 && t.startsWith("h|") && !this.direct && this.peerToPeer) this.offer(); this.onText(t); } };
     ws.onclose = (e) => { if (this.ws !== ws || this.closed || e.code === 4001) return; this.timer = setTimeout(() => this.connect(), Math.min(400 * 2 ** this.tries++, 5000)); };
   }
   send(text: string, reliable: boolean) {

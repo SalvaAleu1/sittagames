@@ -62,23 +62,25 @@ export async function signUp(username: string, password: string, o: Origin) {
   }
 }
 
-export async function logIn(username: string, password: string, o: Origin) {
+export async function logIn(username: string, password: string, o: Origin, code?: string) {
   await limit(`login:${hashIp(o.ip)}:${username.toLowerCase()}`, 10, 900);
   await limit(`login-user:${username.toLowerCase()}`, 40, 900);
   const u = await one("SELECT * FROM users WHERE lower(username)=lower($1)", [username]);
   const ok = await checkPassword(password, u?.password_hash ?? (await DUMMY));
   if (!u || !ok) throw new AppError(401, "Username or password is wrong.");
   if (u.status !== "active") throw new AppError(403, `This account is suspended${u.status_reason ? `: ${u.status_reason}` : "."}`);
+  await (await import("./totp")).secondStep(u, code);
   return tx((db) => openSession(db, u.id, o));
 }
 
-export async function recover(username: string, code: string, password: string, o: Origin) {
+export async function recover(username: string, code: string, password: string, o: Origin, step?: string) {
   await limit(`recover:${hashIp(o.ip)}`, 10, 3600);
   await limit(`recover-user:${username.toLowerCase()}`, 10, 3600);
   const u = await one("SELECT * FROM users WHERE lower(username)=lower($1)", [username]);
   const ok = await checkPassword(cleanRecovery(code), u?.recovery_hash ?? (await DUMMY));
   if (!u || !ok) throw new AppError(401, "Username or recovery code is wrong.");
   if (u.status !== "active") throw new AppError(403, "This account is suspended.");
+  await (await import("./totp")).secondStep(u, step);
   const recovery = await setPassword(u.id, password);
   return { token: await tx((db) => openSession(db, u.id, o)), recovery };
 }

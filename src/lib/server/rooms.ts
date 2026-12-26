@@ -33,7 +33,7 @@ const balance = async (userId: string, cur: Currency, db?: Db) => ((await one("S
 const close = (db: Db, id: string) => db.query("UPDATE rooms SET status='closed', closed_at=now(), kickoff_at=NULL WHERE id=$1", [id]);
 
 /** Checks the player may stake in this currency and can afford it. */
-async function needFunds(userId: string, stake: number, cur: Currency, db: Db) {
+export async function needFunds(userId: string, stake: number, cur: Currency, db: Db) {
   if (cur !== "points") await canPlayCash(userId, cur, db);
   const b = await balance(userId, cur, db), unit = cur === "points" ? "coins" : cur === "SSP" ? "SSP" : "test SSP";
   if (b < stake) throw new AppError(409, `You need ${stake} ${unit} for this game and have ${b}.`, "points");

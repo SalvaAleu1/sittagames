@@ -12,7 +12,7 @@ const S = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reverse"), receipt: text("receipt number"), reason, }),
   z.object({ action: z.literal("entry"), kind: z.enum(["capital-in", "capital-out", "tax", "commission", "expense", "profit"]), amount, note: reason, password }),
   z.object({ action: z.literal("count-seen"), id: z.number().int(), reason }),
-  z.object({ action: z.literal("settings"), open: z.boolean().optional(), min_deposit: amount.optional(), max_deposit: amount.optional(), min_withdraw: amount.optional(), min_stake: amount.optional(), max_stake: amount.optional(), tax_percent: z.number().int().min(0).max(100).optional() }),
+  z.object({ action: z.literal("settings"), open: z.boolean().optional(), min_deposit: amount.optional(), max_deposit: amount.optional(), min_withdraw: amount.optional(), min_stake: amount.optional(), max_stake: amount.optional(), tax_percent: z.number().int().min(0).max(100).optional(), football: z.boolean().optional(), hosting_paid: z.boolean().optional(), support_phone: z.string().trim().max(30).regex(/^[+0-9 ]*$/, "Phone numbers are digits, spaces and +.").optional(), support_whatsapp: z.string().trim().max(30).regex(/^[+0-9 ]*$/, "Phone numbers are digits, spaces and +.").optional(), support_email: z.union([z.literal(""), z.email("Enter a full email address.")]).optional() }),
   z.object({ action: z.literal("go-live"), licenceNo: text("licence number"), licenceBy: text("authority that issued it", 100), licenceUntil: z.iso.date("Enter the date the licence ends."), password, sure: z.literal("REAL MONEY", "Type REAL MONEY to confirm.") }),
 ]);
 export const GET = api(async () => dashboard(), { auth: "admin" });

@@ -41,7 +41,7 @@ export default function Room() {
     <div className="narrow" style={{ display: "grid", gap: "1rem" }}>
       <section className="panel">
         <h1>{r.stake ? `${money(r.stake, r.currency)} a round` : "Friendly game"}</h1>
-        {r.currency === "TEST" && <p className="testing">Test money. It is not real and cannot be paid out.</p>}
+        {r.currency === "TEST" && <p className="testing">Training money. It is not real and cannot be paid out.</p>}
         <p className="soft">{r.stake > 0 && `Winner gets up to ${money(prizeFor(r.stake, r.seats), r.currency)}, after the 10% fee. `}{r.game === "ludo" ? "Ludo" : "Dominoes"}, {modeOf(r.game, r.mode).name.toLowerCase()} game for {r.seats} players{r.min < r.seats ? `, can start with ${r.min}` : ""}.{r.private && " Only people with the link can find it."}</p>
         {closed ? <><h2>This game has closed</h2><Link className="btn red" href={`/${r.game}`}>Find another game</Link></>
           : playing ? <p role="status"><b>Round {r.round} is being played.</b> {mine ? "You can play the next one." : "You can join when it ends."}</p>

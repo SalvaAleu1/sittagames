@@ -4,7 +4,7 @@ import { DAILY_POINTS, MIN_GAMES_FOR_BOARD, type Game } from "../rules";
 import { activeMatch, sweepMatches } from "./matches";
 import { sweepRooms } from "./rooms";
 import { cashStatus, sweepCash } from "./cash";
-import { activeFootball, sweepFootball } from "./football";
+import { activeFootball, myFootball, sweepFootball } from "./football";
 import { tickTournaments } from "./tournaments";
 import { resetRecovery, type User } from "./auth";
 
@@ -43,14 +43,15 @@ export async function claimDaily(user: User) {
   });
 }
 export async function profile(user: User) {
-  const [history, points] = await Promise.all([
+  const [football, history, points] = await Promise.all([
+    myFootball(user.id),
     rows(`SELECT m.id,m.game,m.kind,m.mode,m.stake,m.currency,m.fee,m.status,m.finished_at,(me.seat=m.winner_seat) AS won,me.delta,me.score,me.place,
         (SELECT string_agg(u.username, ', ' ORDER BY p.seat) FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id=m.id AND p.user_id<>$1) AS opponents
       FROM match_players me JOIN matches m ON m.id=me.match_id WHERE me.user_id=$1 AND m.status IN ('finished','cancelled') ORDER BY m.created_at DESC LIMIT 30`, [user.id]),
     rows(`SELECT e.id,t.kind,t.memo,e.amount,e.balance_after,t.created_at FROM ledger_entries e JOIN ledger_tx t ON t.id=e.tx_id
       WHERE e.account_id=$1 ORDER BY e.id DESC LIMIT 40`, [userAccount(user.id)]),
   ]);
-  return { history, points };
+  return { football, history, points };
 }
 export async function leaderboard(board: "week" | "rating", userId?: string, game: Game = "ludo") {
   const list = board === "rating"
@@ -105,7 +106,7 @@ export const findUsers = (q: string) => rows(`SELECT u.id,u.username,u.role,u.st
     (SELECT count(*)::int FROM flags f WHERE (f.user_id=u.id OR f.other_id=u.id) AND f.status<>'dismissed') AS flags
   FROM users u JOIN accounts a ON a.user_id=u.id WHERE strpos(lower(u.username), lower($1)) > 0 OR $1='' ORDER BY u.last_seen_at DESC LIMIT 50`, [q]);
 
-export async function manageUser(admin: User, id: string, a: { action: "suspend" | "restore" | "points" | "recovery"; reason?: string; amount?: number; key?: string }) {
+export async function manageUser(admin: User, id: string, a: { action: "suspend" | "restore" | "points" | "recovery" | "two-step"; reason?: string; amount?: number; key?: string }) {
   const u = await one("SELECT id,username,role FROM users WHERE id=$1", [id]);
   if (!u) throw new AppError(404, "That player does not exist.");
   if (a.action === "suspend") {
@@ -125,6 +126,12 @@ export async function manageUser(admin: User, id: string, a: { action: "suspend"
     if (!a.amount || !a.reason || !a.key) throw new AppError(400, "Enter an amount and a reason.");
     const done = await tx((db) => post(db, { kind: "adjustment", ref: `adjust:${a.key}`, memo: `Admin: ${a.reason}`, by: admin.id, legs: [[ISSUE, -a.amount!], [userAccount(id), a.amount!]] }));
     if (done) await log(admin, "Adjusted coins", u.username, `${a.amount > 0 ? "+" : ""}${a.amount}: ${a.reason}`);
+  } else if (a.action === "two-step") {
+    if (u.role === "admin") throw new AppError(409, "Admins turn this off themselves, with a code.");
+    if (!a.reason) throw new AppError(400, "Say how you checked who they are.");
+    await rows("UPDATE users SET totp_on=false, totp_secret=NULL WHERE id=$1", [id]);
+    await rows("DELETE FROM sessions WHERE user_id=$1", [id]);
+    await log(admin, "Reset two-step login", u.username, a.reason);
   } else {
     if (u.role === "admin" && u.id !== admin.id) throw new AppError(409, "Admins must recover their own accounts.");
     const recovery = await resetRecovery(id);

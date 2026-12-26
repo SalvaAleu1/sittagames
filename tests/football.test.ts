@@ -13,7 +13,7 @@ it("plays whole matches that look like football", () => {
   let g = 0, sh = 0, on = 0, co = 0, fo = 0, n = 0, draws = 0; const N = 60, scores: string[] = [], ph: Record<string, number> = {}; const t0 = performance.now();
   for (let i = 0; i < N; i++) { const r = play(i * 7919 + 3, cfg, 1, 1); n += r.n; for (const k in r.ph) ph[k] = (ph[k] ?? 0) + r.ph[k]; const s = r.s; g += s[T.score] + s[T.score + 1]; sh += s[T.shots] + s[T.shots + 1]; on += s[T.onTarget] + s[T.onTarget + 1]; co += s[T.corners] + s[T.corners + 1]; fo += s[T.fouls] + s[T.fouls + 1]; if (s[T.score] === s[T.score + 1]) draws++; scores.push(`${s[T.score]}-${s[T.score + 1]}`); }
   console.log({ goals: g / N, shots: sh / N, on: on / N, corners: co / N, fouls: fo / N, draws, us: ((performance.now() - t0) * 1000) / n, ph: Object.fromEntries(Object.entries(ph).map(([k, v]) => [k, +(v / n).toFixed(3)])) }, scores.join(" "));
-  expect(g / N).toBeGreaterThan(0.8); expect(g / N).toBeLessThan(7);
+  expect(g / N).toBeGreaterThan(1.2); expect(g / N).toBeLessThan(6); expect(on / sh).toBeGreaterThan(0.5);
 });
 it("always settles a knockout", () => {
   for (let i = 0; i < 60; i++) { const r = result(play(i + 500, { half: 30 * 45, knockout: true, forms: ["4-3-3", "3-5-2"] }, 1, 1).s); expect(r.winner).not.toBeNull(); if (r.pens) expect(r.pens[0]).not.toBe(r.pens[1]); }

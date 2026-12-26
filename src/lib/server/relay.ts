@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { pack, unpack } from "../football/log";
 export interface Socket { send(data: string): void; close(code?: number, reason?: string): void }
 const CHANNEL = "sitta_football";
 export class Hub {
@@ -45,6 +46,24 @@ export class Hub {
     if (text.length > 7000) return;
     const to = this.seats.get(`${game}:${1 - from}`);
     if (to) to.send(text); else this.tell(game, 1 - from, "msg", text).catch(() => {});
+  }
+}
+/** Writes down one player's inputs as they pass. The first version of each step stands and cannot be changed. */
+export class Recorder {
+  private pending: number[] = []; private saving: Promise<void> = Promise.resolve();
+  private game: string; private seat: number; private next: number; private save: (start: number, len: number, data: string) => Promise<void>;
+  constructor(game: string, seat: number, next: number, save: (start: number, len: number, data: string) => Promise<void>) { this.game = game; this.seat = seat; this.next = next; this.save = save; }
+  /** How many steps are known, saved or about to be. */
+  get length() { return this.next + this.pending.length; }
+  hear(text: string) {
+    const p = text.split("|"), at = p[0] === "i" ? 1 : p[0] === "l" && Number(p[1]) === this.seat ? 2 : 0; if (!at) return;
+    const from = Number(p[at]), skip = this.length - from; if (!Number.isInteger(from) || from < 0 || skip < 0) return;
+    let list: number[]; try { list = unpack(p[p.length - 1], 2000); } catch { return; }
+    if (this.length + list.length - skip <= 60000) this.pending.push(...list.slice(skip));
+  }
+  flush() {
+    if (!this.pending.length) return this.saving; const list = this.pending, start = this.next; this.pending = []; this.next += list.length;
+    return (this.saving = this.saving.then(() => this.save(start, list.length, pack(list))));
   }
 }
 const g = globalThis as unknown as { __hub?: Hub };

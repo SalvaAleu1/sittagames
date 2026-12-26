@@ -25,7 +25,7 @@ export function Report({ agents }: { agents?: { id: string; counter: string; tow
         <Problem text={a.error} /><button className="btn red" disabled={a.busy}>Make report</button></form>
       {r && <section className="panel report">
         <div className="split"><h2>Sitta cash report</h2><div className="row no-print"><button className="btn small line" onClick={csv}>Download for Excel</button><button className="btn small line" onClick={() => window.print()}>Print or save PDF</button></div></div>
-        {r.stage === "TEST" && <p className="testing">Test money. These are not real transactions.</p>}
+        {r.stage === "TEST" && <p className="testing">Training money. These are not real transactions.</p>}
         <p>{r.from === r.to ? r.from : `${r.from} to ${r.to}`}, Juba time. {r.agents.length === 1 ? `${r.agents[0].counter}, ${r.agents[0].town}, agent ${r.agents[0].full_name}` : `${r.agents.length} counters`}.<br /><span className="soft">Made by {r.madeBy}, {when(r.madeAt)}</span></p>
         {r.matches ? <p className="up">Checked: this report matches the ledger exactly.</p> : <p className="problem">This report does not match the ledger. Do not sign it. Tell head office.</p>}
         <Sums rows={[["Cash held at the start", m(r.total.opening)], ["Deposits taken", m(r.total.deposits)], ["Received from head office", m(r.total.received)], ["Paid to players", m(-r.total.paid)], ["Handed to head office", m(-r.total.handed)]]} total={["Cash that must be held at the end", m(r.total.closing)]} />

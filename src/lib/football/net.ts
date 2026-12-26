@@ -2,9 +2,9 @@
  * Two-player play without waiting for the network. Each phone runs the match at once, guessing that the other player
  * keeps doing what they last did. When the real input arrives and differs, it goes back to that moment and replays.
  */
-import { digest, newMatch, PHASE, step, T, type Config } from "./engine";
+import { COMMAND, digest, newMatch, PHASE, step, T, type Config } from "./engine";
 import { pack, unpack } from "./log";
-const KEEP = 64, DELAY = 2, AHEAD = 18, CHUNK = 400;
+const KEEP = 64, DELAY = 2, AHEAD = 22, CHUNK = 400;
 export class Session {
   state: Float64Array; before: Float64Array; tick = 0; synced = false; desync = false; lastHeard = 0;
   readonly inputs: [number[], number[]] = [[], []];
@@ -26,6 +26,9 @@ export class Session {
       for (let i = haveMine; i < this.mine.length; i += CHUNK) this.send(`l|${this.seat}|${i}|${pack(this.mine, Math.min(i + CHUNK, this.mine.length), i)}`, true);
       for (let i = haveTheirs; i < this.theirs.length; i += CHUNK) this.send(`l|${them}|${i}|${pack(this.theirs, Math.min(i + CHUNK, this.theirs.length), i)}`, true);
       if (!this.synced) this.hello();
+    } else if (k === "n") {
+      // The server's record of this player ends here. Send it what it is missing.
+      for (let i = +a[0]; i < this.mine.length; i += CHUNK) this.send(`l|${this.seat}|${i}|${pack(this.mine, Math.min(i + CHUNK, this.mine.length), i)}`, true);
     } else if (k === "s") { this.want[them] = +a[0]; this.want[this.seat] = +a[1]; this.check(); }
     else if (k === "l") { if (+a[0] === them || !this.synced) this.add(+a[0], +a[1], unpack(a[2])); this.check(); }
     else if (k === "i") {
@@ -45,7 +48,7 @@ export class Session {
     if (seat !== this.seat && wrong < this.tick) { const to = this.tick; this.state.set(this.snaps[wrong % KEEP]!); this.tick = wrong; this.rollbacks++; while (this.tick < to) this.advance(); }
   }
   private advance() {
-    const t = this.tick, k = t % KEEP, them = this.theirs, r = t < them.length ? them[t] : them.length ? them[them.length - 1] : 0;
+    const t = this.tick, k = t % KEEP, them = this.theirs, last = them.length ? them[them.length - 1] : 0, r = t < them.length ? them[t] : last < COMMAND ? last : 0;
     if (this.snaps[k]) this.snaps[k]!.set(this.state); else this.snaps[k] = this.state.slice();
     this.before.set(this.state); this.used[k] = r;
     if (this.seat === 0) step(this.state, this.cfg, this.mine[t], r); else step(this.state, this.cfg, r, this.mine[t]);

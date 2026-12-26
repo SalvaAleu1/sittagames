@@ -24,7 +24,7 @@ function New() {
   return (
     <form className="panel narrow" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <h1>Schedule {game === "ludo" ? "ludo" : "dominoes"}</h1>
-      {canCash && pick("Play for", [{ v: "points", t: "Coins", s: "Free" }, { v: cash.stage, t: cash.stage === "SSP" ? "Cash" : "Test money", s: cash.stage === "SSP" ? "From your wallet" : "Not real" }], cur, (v) => { setCur(v); setStake(v === "points" ? "50" : "1000"); })}
+      {canCash && pick("Play for", [{ v: "points", t: "Coins", s: "Free" }, { v: cash.stage, t: cash.stage === "SSP" ? "Cash" : "Training money", s: cash.stage === "SSP" ? "From your wallet" : "Not real" }], cur, (v) => { setCur(v); setStake(v === "points" ? "50" : "1000"); })}
       {pick("Players", [2, 3, 4].map((v) => ({ v, t: String(v) })), seats, setSeats)}
       {seats > 2 && pick("Can start with", Array.from({ length: seats - 1 }, (_, i) => ({ v: i + 2, t: i + 2 === seats ? `All ${seats}` : `${i + 2} or more` })), low, setMin)}
       <label className="field">Stake for each round<input inputMode="numeric" value={stake} onChange={(e) => setStake(e.target.value.replace(/\D/g, "").slice(0, 9))} /><small>{real ? `You have ${money(balance, cur)}.` : `In coins. You have ${num(balance)}. Use 0 for a friendly game, or ${STAKE_MIN} and up.`}</small></label>

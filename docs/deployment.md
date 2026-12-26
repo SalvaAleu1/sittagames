@@ -34,3 +34,7 @@ Add the domain in Vercel under Domains, set `NEXT_PUBLIC_SITE_URL=https://sittag
 ## Run locally
 
 Copy `.env.example` to `.env.local`, then export the variables and run `npm install`, `npm run migrate` and `npm run dev`.
+
+## Backups
+
+Money, Settings, Download backup gives one compressed JSON file of every table except sessions, rate limits and football inputs. It holds personal data and password hashes, so store it encrypted. Neon's own restore window is the first choice for recovery. This file is for when that is gone.

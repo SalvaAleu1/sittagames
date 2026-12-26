@@ -7,7 +7,7 @@ import { Mark } from "./Brand";
 
 export interface Me {
   user: null | { username: string; role: string; rating: number; ranked_games: number; wins: number; losses: number; score: number; balance: number; daily: boolean };
-  cash?: { stage: "TEST" | "SSP"; open: boolean; balance: number; agent: boolean; wallet: boolean };
+  cash?: { stage: "TEST" | "SSP"; open: boolean; balance: number; agent: boolean; wallet: boolean; football?: boolean; limits?: [number, number] };
   match?: { id: string; kind: string; status: string } | null; room?: { id: string; starts_at: string; stake: number; currency: string; open: boolean } | null; football?: { id: string; status: string; cup: string | null } | null; tournament?: { id: string; name: string; starts_at: string; status: string } | null; dailyPoints?: number;
 }
 const Ctx = createContext<{ me: Me | null; error: string; refresh: () => Promise<void> }>({ me: null, error: "", refresh: async () => {} });
@@ -41,7 +41,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {!inGame && !inRoom && !m && me?.room && <Link href={`/room/${me.room.id}`} className={`banner ${me.room.open ? "live" : ""}`}>{me.room.open ? <>Your game&apos;s waiting room is open. <b>Go in</b></> : `Your ${money(me.room.stake, me.room.currency)} game starts ${startsIn(me.room.starts_at).toLowerCase()}`}</Link>}
       {!inGame && !inRoom && !m && !me?.room?.open && me?.tournament && !path.startsWith("/tournaments/") && <Link href={`/tournaments/${me.tournament.id}`} className="banner">{me.tournament.status === "running" ? `${me.tournament.name} is running. Your next match will open here.` : `${me.tournament.name} starts ${when(me.tournament.starts_at)}`}</Link>}
       <main className={inGame ? "game" : ""}>{children}</main>
-      {!inGame && <footer>{cash?.open && <Link href="/counters">Counters</Link>}<Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
+      {!inGame && <footer>{cash?.open && <Link href="/counters">Counters</Link>}<Link href="/help">Help</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
       {signedIn && !inGame && <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Main">{tabs.map(([h, t]) => <Link key={h} href={h} aria-current={(h === "/" ? !["/wallet", "/agent", "/office", "/leaderboard", "/me", "/admin"].some((p) => path.startsWith(p)) : path.startsWith(h)) ? "page" : undefined}>{t}</Link>)}</nav>}
     </Ctx.Provider>
   );
