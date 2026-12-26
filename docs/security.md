@@ -9,6 +9,12 @@
 - Headers: content security policy, no framing, no content sniffing, HSTS.
 - No email, phone number or real name is collected. Network addresses are stored only as keyed hashes.
 
+## Football
+
+- Each phone sends both players' inputs at the end. The server plays the match again from them, so a score cannot be typed in. If the two reports differ, a friendly is cancelled and a cup game is played again.
+- A changed app could still press buttons faster or more accurately than a person. That is one reason football has no stakes.
+- The relay accepts only the two players of a live game, from this site, at up to 90 messages a second.
+
 ## Known limits
 
 - Anyone with direct database access could read a live match's seed. Limit who has it.

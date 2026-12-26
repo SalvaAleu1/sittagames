@@ -401,4 +401,54 @@ run("server", () => {
     expect((await P.overview()).trail.filter((t: any) => t.admin === admin.username).length).toBe(3);
     await P.me(admin); await P.profile(p); await P.findUsers("p"); await P.listTournaments(p.id); await P.leaderboard("rating");
   });
+
+  it("plays a friendly from squads read from an article, checks the score and moves cups on", async () => {
+    const F = await import("@/lib/server/football"), Q = await import("@/lib/server/squads"), { Hub } = await import("@/lib/server/relay");
+    const { botInput } = await import("@/lib/football/bot"), { newMatch, step, T, PHASE } = await import("@/lib/football/engine"), { configOf, pack } = await import("@/lib/football/log"), { COMPETITIONS } = await import("@/lib/football/teams");
+    const ids = COMPETITIONS[1].teams.slice(0, 5), article = (t: string) => `===First-team squad===\n{{Fs start}}\n${Array.from({ length: 20 }, (_, i) => `{{Fs player|no=${i + 1}|nat=ENG|pos=${i < 2 ? "GK" : ["DF", "MF", "FW"][i % 3]}|name=[[${t} ${i}]]}}`).join("\n")}\n{{Fs end}}`;
+    const read = async (titles: string[]) => new Map(titles.map((t) => [t, { title: t, revisions: [{ revid: 7, timestamp: "2026-12-01T00:00:00Z", slots: { main: { content: article(t) } } }] }]));
+    expect(await Q.refreshSquads(ids, read)).toMatchObject({ updated: 5, problems: {} });
+    // A page that can no longer be read keeps the last good squad.
+    const bad = await Q.refreshSquads([ids[0]], async (t) => new Map(t.map((x) => [x, { title: x, revisions: [{ revid: 8, timestamp: "2026-12-02T00:00:00Z", slots: { main: { content: "==History==" } } }] }])));
+    expect(bad.updated).toBe(0); expect((await Q.squad(ids[0])).players.length).toBe(20);
+    const ps = await Promise.all(Array.from({ length: 5 }, () => player()));
+    const base = { form: "4-3-3", half: 1, private: false }, { id } = await F.createGame(ps[0], { ...base, team: ids[0], knockout: false });
+    expect((await F.listGames()).some((g) => g.id === id)).toBe(true);
+    await F.joinGame(ps[1], id, { team: ids[1], form: "4-4-2" });
+    await expect(F.joinGame(ps[2], id, { team: ids[2], form: "4-4-2" })).rejects.toThrow("already joined");
+    expect((await F.viewGame(id, ps[2])).seed).toBeNull();
+    const play = async (gid: string) => { const g = await one<any>("SELECT * FROM football_games WHERE id=$1", [gid]), c = configOf(g), s = newMatch(g.seed, c), a: number[] = [], b: number[] = []; while (s[T.phase] !== PHASE.full) { const x = botInput(s, 0, 1), y = botInput(s, 1, 1); a.push(x); b.push(y); step(s, c, x, y); } return { s, logs: [pack(a), pack(b)] as [string, string] }; };
+    await F.viewGame(id, ps[0]); let v = await F.viewGame(id, ps[1]);
+    expect(v.status).toBe("live"); expect(v.seat).toBe(1); expect(v.home.line[0].pos).toBe("GK");
+    await expect(F.report(ps[0], id, ["5*10", "5*10"])).rejects.toThrow("full time");
+    await expect(F.claim(ps[0], id)).rejects.toThrow("still connected");
+    const { s, logs } = await play(id);
+    await F.report(ps[0], id, logs); expect((await F.viewGame(id, ps[0])).status).toBe("live");
+    await F.report(ps[1], id, logs); v = await F.viewGame(id, ps[1]);
+    expect(v).toMatchObject({ status: "done", result: { home: s[T.score], away: s[T.score + 1] } });
+    // Someone who disappears loses, once they have been gone long enough.
+    const two = await F.createGame(ps[0], { ...base, team: ids[0], knockout: false }); await F.joinGame(ps[1], two.id, { team: ids[1], form: "4-4-2" }); await F.viewGame(two.id, ps[0]); await F.viewGame(two.id, ps[1]);
+    await rows("UPDATE football_games SET started_at=now()-interval '1 minute', away_seen=now()-interval '30 seconds' WHERE id=$1", [two.id]); await F.claim(ps[0], two.id);
+    expect((await F.viewGame(two.id, ps[0])).result).toMatchObject({ home: 3, away: 0, winner: 0 });
+    // A cup of four.
+    const cup = await F.createCup(ps[0], { competition: "england", size: 4, half: 1, private: false, team: ids[0] });
+    await expect(F.joinCup(ps[1], cup.id, ids[0])).rejects.toThrow("already has");
+    for (let i = 1; i < 4; i++) await F.joinCup(ps[i], cup.id, ids[i]);
+    await expect(F.joinCup(ps[4], cup.id, ids[4])).rejects.toThrow("full");
+    for (let r = 1; r <= 2; r++) for (const g of await rows("SELECT id,home,away FROM football_games WHERE cup_id=$1 AND round=$2", [cup.id, r])) {
+      const h = ps.find((p) => p.id === g.home)!, a = ps.find((p) => p.id === g.away)!; await F.viewGame(g.id, h); await F.viewGame(g.id, a); await F.viewGame(g.id, h);
+      const x = await play(g.id); await F.report(h, g.id, x.logs); await F.report(a, g.id, x.logs);
+    }
+    const c = await F.viewCup(cup.id, ps[0].id); expect(c).toMatchObject({ status: "finished" }); expect(c.winner).toBeTruthy(); expect(c.games.length).toBe(3);
+    expect((await F.footballLeaders(ps[0].id)).length).toBeGreaterThan(0);
+    // A saved competition.
+    const k = await F.startCampaign(ps[0], { competition: "england", team: ids[0], level: 1, half: 2, twice: false }); await F.recordCampaign(ps[0], k.id, 0, [1, 0]); await F.recordCampaign(ps[0], k.id, 0, [9, 0]);
+    const st = (await F.campaign(ps[0], k.id)).state; expect(st.rounds[0].filter((f) => f.score).length).toBe(10); expect(JSON.stringify(st.rounds[0])).not.toContain("[9,0]");
+    await expect(F.campaign(ps[1], k.id)).rejects.toThrow();
+    // Messages pass within one server instance and between two.
+    const A = new Hub(url!), B = new Hub(url!), got: string[] = [], sock = (n: string) => ({ send: (t: string) => got.push(`${n}:${t}`), close: () => got.push(`${n} closed`) }), wait = () => new Promise((r) => setTimeout(r, 120));
+    const h1 = sock("h"), a1 = sock("a"), a2 = sock("a2"); await A.join("g", 0, h1); await B.join("g", 1, a1); await wait(); A.pass("g", 0, "one|x\ny"); B.pass("g", 1, "two"); await wait();
+    await A.join("g", 1, a2); await wait(); A.pass("g", 0, "three"); await wait();
+    expect(got.slice(0, 2).sort()).toEqual(["a:one|x\ny", "h:two"]); expect(got.slice(2)).toEqual(["a closed", "a2:three"]); A.leave("g", 0, h1); A.leave("g", 1, a2); B.leave("g", 1, a1); (B as any).client?.end();
+  });
 });

@@ -4,6 +4,7 @@ import { DAILY_POINTS, MIN_GAMES_FOR_BOARD, type Game } from "../rules";
 import { activeMatch, sweepMatches } from "./matches";
 import { sweepRooms } from "./rooms";
 import { cashStatus, sweepCash } from "./cash";
+import { activeFootball, sweepFootball } from "./football";
 import { tickTournaments } from "./tournaments";
 import { resetRecovery, type User } from "./auth";
 
@@ -17,10 +18,11 @@ export async function tick(force = false) {
   await sweepRooms();
   await sweepCash();
   await tickTournaments();
+  await sweepFootball();
 }
 export async function me(user: User) {
   await tick().catch((e) => console.error("tick", e));
-  const [u, match, next, room, cash] = await Promise.all([
+  const [u, match, next, room, cash, football] = await Promise.all([
     one(`SELECT u.username,u.role,u.rating,u.ranked_games,u.wins,u.losses,u.score::int AS score,a.balance,(u.bonus_on IS DISTINCT FROM ${today}) AS daily
       FROM users u JOIN accounts a ON a.user_id=u.id WHERE u.id=$1`, [user.id]),
     activeMatch(user.id),
@@ -29,8 +31,9 @@ export async function me(user: User) {
     one(`SELECT r.id,r.starts_at,r.stake,r.currency,r.game,(r.starts_at <= now()) AS open FROM room_members m JOIN rooms r ON r.id=m.room_id
       WHERE m.user_id=$1 AND r.status='open' AND r.starts_at < now()+interval '1 hour' ORDER BY r.starts_at LIMIT 1`, [user.id]),
     cashStatus(user.id),
+    activeFootball(user.id),
   ]);
-  return { user: u, match: match ?? null, tournament: next ?? null, room: room ?? null, cash, dailyPoints: DAILY_POINTS };
+  return { user: u, match: match ?? null, tournament: next ?? null, room: room ?? null, football: football ?? null, cash, dailyPoints: DAILY_POINTS };
 }
 export async function claimDaily(user: User) {
   await tx(async (db) => {

@@ -9,7 +9,16 @@
 - 26 December 2026: classic four-colour board with pawns; games for 2, 3 or 4 players; scheduled games with waiting rooms, free stakes and unlimited rounds
 - 26 December 2026: offline-style points, places and current ranking, blue game table with white dice
 
+- 26 December 2026: front page is a plain list of games, with one page per game
+- 26 December 2026: ludo points of 2 a hit and 10 a token home, plus place points; two tokens of one colour cannot share an open square
+- 26 December 2026: dominoes, online for 2 to 4 players and against the computer
+- 26 December 2026: football, online and against the computer, with leagues, Champions Cup, World Cup, cups for 4 or 8 friends and squads that refresh from Wikipedia. See [football.md](football.md)
+
 ## Outstanding
+
+- Licences for club, competition and player names before football earns money. See [football.md](football.md)
+- Football between two real phones on Juba networks has not been measured. Use /football/check and a real match
+- The exact place bonus in the offline ludo app the owner plays is unknown. Sitta uses 4, 3, 2, 1
 
 - Buy sittagames.com and connect it
 - A public contact address for account closure, suspension reviews and support
@@ -27,6 +36,12 @@ Cash through agents, in test money. Real pounds need a licence: see [cash.md](ca
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2026-12-26 | Ludo: 2 a hit, 10 a token home, then 4-3-2-1 for places (3-2-1 and 2-1 with fewer players) | First two set by the owner. Place points follow ludoonline.cc and similar scoring guides |
+| 2026-12-26 | Dominoes: draw game, double six, first to 100 or 50 | The common offline rules |
+| 2026-12-26 | Football is points only, with no stakes | Play runs on the players' phones and names are not licensed |
+| 2026-12-26 | Football runs on both phones and goes back when a guess was wrong | Waiting for a server in Frankfurt on each step would feel slow in Juba |
+| 2026-12-26 | All football teams are equally strong | Fair online, and no invented ratings of real people |
+| 2026-12-26 | Plain team colours, neutral competition names, no badges, logos or photos | Those belong to clubs and leagues |
 | 2026-12-25 | Player against player with a table fee, not house betting | No betting risk for the company |
 | 2026-12-25 | Points only through stage 3 | Test demand before legal and financial risk |
 | 2026-12-25 | Keep the brand separate from Sawa Group | Gambling links could affect payment partners later |

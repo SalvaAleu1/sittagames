@@ -1,5 +1,9 @@
 # API
 
+Board games: `POST /api/rooms` takes `game` (`ludo` or `dominoes`), and `POST /api/matches/:id/act` takes `roll`, `move`, `play` (with `tile` and `end`) or `draw`.
+
+Football, under `/api/football`: `GET /` lists games, cups and saved competitions; `GET squad/:team`; `POST games`, `GET games/:id`, `POST games/:id` with `join`, `line`, `leave`, `claim` or `report`; `POST cups`, `GET cups/:id`, `POST cups/:id` with `join` or `leave`; `POST campaigns`, `GET`, `POST` and `DELETE campaigns/:id`; `GET relay` is the WebSocket.
+
 JSON over HTTPS, signed in with an HTTP-only cookie. Changes must come from the same origin. Errors look like `{ "error": "message for the player", "code": "optional" }`.
 
 | Method and path | Access | Purpose |

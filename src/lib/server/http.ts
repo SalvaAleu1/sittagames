@@ -11,7 +11,7 @@ type Result = { json?: unknown; session?: string | null } | object;
 export const withSession = (json: object, session: string | null) => ({ __session: session, json });
 
 /** Wraps an API handler with sign-in, same-origin and error handling. */
-export function api(handler: (c: Ctx<any>) => Promise<Result>, opts: { auth?: "player" | "admin" | "none" } = {}) {
+export function api(handler: (c: Ctx<any>) => Promise<Result>, opts: { auth?: "player" | "admin" | "none"; maxBody?: number } = {}) {
   return async (req: NextRequest, { params }: { params: Promise<any> }) => {
     const auth = opts.auth ?? "player";
     const knownDevice = req.cookies.get(DEVICE)?.value;
@@ -32,7 +32,7 @@ export function api(handler: (c: Ctx<any>) => Promise<Result>, opts: { auth?: "p
         req, params: await params, user: user as User, token, origin: { ip, device },
         body: async (schema) => {
           const text = await req.text();
-          if (text.length > 10000) throw new AppError(413, "Request is too large.");
+          if (text.length > (opts.maxBody ?? 10000)) throw new AppError(413, "Request is too large.");
           let data; try { data = JSON.parse(text || "{}"); } catch { throw new AppError(400, "Request is not valid."); }
           const p = schema.safeParse(data);
           if (!p.success) throw new AppError(400, p.error.issues[0]?.message ?? "Request is not valid.");

@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 const dev = process.env.NODE_ENV !== "production";
+const relay = [process.env.NEXT_PUBLIC_RELAY_URL ?? "", "wss://sittagames.vercel.app", "wss://sittagames.com", "wss://www.sittagames.com"].join(" ").trim();
 const csp = ["default-src 'self'", `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
-  `connect-src 'self'${dev ? " ws:" : ""}`, "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'"].join("; ");
+  `connect-src 'self' ${relay}${dev ? " ws:" : ""}`, "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'"].join("; ");
 export default {
   poweredByHeader: false,
   async headers() {

@@ -1,5 +1,7 @@
 # Testing
 
+Football: `tests/football.test.ts` plays 120 full matches and checks goals, shots and that replays are identical. `tests/net.test.ts` plays two phones over simulated delay (up to 250 ms), 15% loss and a reload. `tests/dominoes.test.ts` plays 1,500 games. The server test covers squads, friendlies, claims, cups, saved competitions and the relay between two server instances.
+
 ```
 npm run typecheck
 TEST_DATABASE_URL=postgres://user@localhost/empty_db npm test

@@ -1,5 +1,7 @@
 # Database
 
+`rooms.game` and `matches.game` say which board game a row is for (`ludo` or `dominoes`). Football has its own tables: `squads`, `football_games`, `football_reports`, `football_cups`, `football_cup_players`, `football_campaigns` (migration 006).
+
 Migrations are plain SQL in `db/migrations`, applied once each by `npm run migrate`, and automatically in production builds.
 
 `users.score` and `match_players.score` are points earned by playing. The currency `points` in `accounts`, `rooms` and `matches` is what players see as coins.
