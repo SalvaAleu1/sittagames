@@ -3,6 +3,7 @@
 | File | Covers |
 | --- | --- |
 | [requirements.md](requirements.md) | What the system does and how each part is accepted |
+| [cash.md](cash.md) | Agents, deposits, withdrawals, fees and accountability |
 | [architecture.md](architecture.md) | How it is built and why |
 | [database.md](database.md) | Tables and the points ledger |
 | [api.md](api.md) | Every endpoint |

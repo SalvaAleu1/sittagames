@@ -50,7 +50,7 @@ export default function Home() {
       <section className="trio">
         <div className="panel"><h2>Dice you can check</h2><p>Every match locks its dice before the first roll. When it ends, you can recompute each one yourself.</p><Link href="/fair-dice">How fair dice work</Link></div>
         <div className="panel"><h2>Bad network, no panic</h2><p>If your connection drops, your turns are played for you while you get back. Miss three in a row and the match ends.</p></div>
-        <div className="panel"><h2>Points, not money</h2><p>You start with {WELCOME_POINTS.toLocaleString("en-GB")} points and can collect {DAILY_POINTS} more each day. Points cannot be bought, sold or cashed out.</p></div>
+        <div className="panel"><h2>Points, not money</h2><p>You start with {WELCOME_POINTS.toLocaleString("en-GB")} points and can collect {DAILY_POINTS} more each day. Points cannot be bought, sold or turned into money.</p></div>
       </section>
     </>
   );

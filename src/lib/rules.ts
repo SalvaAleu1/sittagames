@@ -18,3 +18,11 @@ export const MAX_HOSTED = 3;
 export const MAX_JOINED = 5;
 export const feeFor = (stake: number, players = 2) => Math.floor((stake * players * FEE_PERCENT) / 100);
 export const prizeFor = (stake: number, players: number) => stake * players - feeFor(stake, players);
+/** Cash rules. Amounts are whole South Sudanese pounds. */
+export type Currency = "points" | "TEST" | "SSP";
+export type Cash = "TEST" | "SSP";
+export const WITHDRAW_FEE_PERCENT = 10;
+export const withdrawFee = (amount: number) => Math.floor((amount * WITHDRAW_FEE_PERCENT) / 100);
+export const DEPOSIT_CODE_HOURS = 48;
+export const WITHDRAW_CODE_DAYS = 7;
+export const ID_TYPES = ["National ID", "Passport", "Driving licence", "Voter or student card"] as const;

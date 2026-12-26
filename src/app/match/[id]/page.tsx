@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Table } from "@/components/Board";
 import { Loading, Members, Problem, useAction, useMe } from "@/components/Shell";
 import { usePlayback } from "@/components/usePlayback";
-import { ApiError, call, num, signed } from "@/lib/client";
+import { ApiError, call, money, num, signed } from "@/lib/client";
 import { legalMoves } from "@/lib/engine";
 import { RATED_PER_PAIR, TURN_SECONDS } from "@/lib/rules";
 import type { MatchView } from "@/lib/server/matches";
@@ -75,9 +75,9 @@ function Match() {
   const home = view.tournamentId ? `/tournaments/${view.tournamentId}` : view.roomId ? `/room/${view.roomId}` : "/play";
   return (
     <>
-      <div className="gamebar"><span>{view.kind === "tournament" ? `Tournament, round ${view.round}` : view.stake ? `Round ${view.round ?? 1}, ${num(view.prize)} to the winner` : `Round ${view.round ?? 1}, friendly`}</span>
+      <div className="gamebar"><span>{view.kind === "tournament" ? `Tournament, round ${view.round}` : view.stake ? `Round ${view.round ?? 1}, ${money(view.prize, view.currency)} to the winner` : `Round ${view.round ?? 1}, friendly`}</span>
         {!over && !gone && view.seat !== null && <button className="link" onClick={() => setAsking(true)}>Resign</button>}</div>
-      {asking && !over && !gone && <div className="panel result"><h2>Resign this game?</h2><p>{view.players.filter((p) => !p.out).length > 2 ? "The others will play on without you." : "The other player wins."}{view.stake > 0 && ` You lose your ${num(view.stake)} points.`}</p><Problem text={resign.error} /><div className="row"><button className="btn red" disabled={resign.busy} onClick={() => resign.run(async () => { await call(`matches/${id}/resign`, "POST"); take(await call(`matches/${id}?since=${seq.current}`)); setAsking(false); })}>Resign</button><button className="btn line" onClick={() => setAsking(false)}>Keep playing</button></div></div>}
+      {asking && !over && !gone && <div className="panel result"><h2>Resign this game?</h2><p>{view.players.filter((p) => !p.out).length > 2 ? "The others will play on without you." : "The other player wins."}{view.stake > 0 && ` You lose your ${money(view.stake, view.currency)}.`}</p><Problem text={resign.error} /><div className="row"><button className="btn red" disabled={resign.busy} onClick={() => resign.run(async () => { await call(`matches/${id}/resign`, "POST"); take(await call(`matches/${id}?since=${seq.current}`)); setAsking(false); })}>Resign</button><button className="btn line" onClick={() => setAsking(false)}>Keep playing</button></div></div>}
       <Table corners={s.corners} tokens={board.tokens} view={seat} dice={board.dice} rolling={board.rolling} turn={over ? null : s.turn} note={board.note}
         players={view.players.map((p) => ({ name: p.username, rating: p.rating, out: p.out, note: p.away ? "Away" : undefined }))}
         legal={legal} onMove={(token) => send({ type: "move", token })} canRoll={canRoll} onRoll={() => send({ type: "roll" })}
@@ -97,11 +97,11 @@ function Result({ view, home }: { view: MatchView; home: string }) {
   return (
     <section className="panel result" aria-live="polite">
       <h1>{view.status === "cancelled" ? "Game cancelled" : won ? "You won" : `${who} won`}</h1><p>{view.status === "cancelled" && view.endReason === "admin" ? "An admin cancelled this game and returned the stakes." : why}</p>
-      {view.status === "finished" && me && (view.stake > 0 || me.delta !== null) && <dl className="facts">{view.stake > 0 && <div><dt>Points</dt><dd className={won ? "up" : "down"}>{signed(won ? view.prize - view.stake : -view.stake)}</dd></div>}{me.delta !== null && <div><dt>Rating</dt><dd className={me.delta >= 0 ? "up" : "down"}>{signed(me.delta)}</dd></div>}</dl>}
+      {view.status === "finished" && me && (view.stake > 0 || me.delta !== null) && <dl className="facts">{view.stake > 0 && <div><dt>{view.currency === "points" ? "Points" : view.currency === "SSP" ? "SSP" : "Test SSP"}</dt><dd className={won ? "up" : "down"}>{signed(won ? view.prize - view.stake : -view.stake)}</dd></div>}{me.delta !== null && <div><dt>Rating</dt><dd className={me.delta >= 0 ? "up" : "down"}>{signed(me.delta)}</dd></div>}</dl>}
       {view.roomId && view.stake > 0 && !view.rated && <p className="soft">This round did not change ratings. Only the first {RATED_PER_PAIR} between the same players each day do.</p>}
       <Problem text={a.error} />
       <div className="row">
-        {view.roomId ? <><button className="btn red" disabled={a.busy} onClick={() => a.run(async () => { await call(`rooms/${view.roomId}`, "POST", { action: "ready" }); router.push(home); })}>{view.stake ? `Play again for ${num(view.stake)}` : "Play again"}</button><Link className="btn line" href={home}>Waiting room</Link></> : <Link className="btn red" href={home}>{view.tournamentId ? "Back to tournament" : "Find a game"}</Link>}
+        {view.roomId ? <><button className="btn red" disabled={a.busy} onClick={() => a.run(async () => { await call(`rooms/${view.roomId}`, "POST", { action: "ready" }); router.push(home); })}>{view.stake ? `Play again for ${view.currency === "points" ? num(view.stake) : money(view.stake, view.currency)}` : "Play again"}</button><Link className="btn line" href={home}>Waiting room</Link></> : <Link className="btn red" href={home}>{view.tournamentId ? "Back to tournament" : "Find a game"}</Link>}
         <Link className="btn line" href={`/replay/${view.id}`}>Replay and check dice</Link></div>
     </section>
   );

@@ -20,6 +20,10 @@ JSON over HTTPS, signed in with an HTTP-only cookie. Changes must come from the 
 | GET /api/leaderboard?board=week or rating | anyone | Top 100 |
 | GET /api/profile | player | Recent matches and points |
 | GET, POST /api/admin/* | admin | Overview, users, flags, matches, tournaments, first-admin setup |
+| GET, POST /api/cash/wallet | player | Balance, codes and history; `action`: open, deposit, withdraw, cancel, limit, break |
+| GET, POST /api/cash/agent | agent | Counter; `action`: look, settle, handover, count, move |
+| GET, POST /api/cash/office | admin | Dashboard; `action`: add-agent, agent, float, collect, move, reverse, entry, count-seen, settings, go-live |
+| POST /api/cash/report | agent, admin | Report for a period. Agents get only their own counter |
 | GET /api/health | anyone | 200 when the database is reachable and migrated |
 | GET /api/cron | CRON_SECRET | Upkeep |
 

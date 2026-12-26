@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Loading, Members, Problem, useAction, useMe } from "@/components/Shell";
-import { call, num, when } from "@/lib/client";
+import { call, money, num, when } from "@/lib/client";
 const TABS = ["Overview", "Flags", "Players", "Matches", "Tournaments"] as const;
 export default () => <Members why="Log in to continue"><Gate /></Members>;
 function Gate() {
@@ -12,7 +12,7 @@ function Gate() {
   if (!admin) return open === null ? <Loading /> : !open ? <div className="panel narrow"><h1>Nothing here</h1><Link className="btn" href="/play">Back to play</Link></div> :
     <div className="panel narrow"><h1>Claim the admin account</h1><p>This makes {me!.user!.username} the admin. It works once.</p><form onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const key = new FormData(e.currentTarget).get("key"); a.run(async () => { await call("admin/setup", "POST", { key }); await refresh(); }); }}><label className="field">Setup key<input name="key" type="password" autoComplete="off" /><small>The value of ADMIN_SETUP_KEY in your hosting settings.</small></label><Problem text={a.error} /><button className="btn red" disabled={a.busy}>Claim admin</button></form></div>;
   const View = { Overview, Flags, Players, Matches, Tournaments }[tab];
-  return <><h1>Admin</h1><div className="row">{TABS.map((t) => <button key={t} className={`btn small ${t === tab ? "" : "line"}`} aria-pressed={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div><View /></>;
+  return <><div className="head"><h1>Admin</h1><Link className="btn small red" href="/office">Money and agents</Link></div><div className="row">{TABS.map((t) => <button key={t} className={`btn small ${t === tab ? "" : "line"}`} aria-pressed={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div><View /></>;
 }
 function useLoad<T = any>(path: string) {
   const [data, setData] = useState<T | null>(null), [error, setError] = useState("");
@@ -26,7 +26,7 @@ function Overview() {
   if (!d) return error ? <Problem text={error} /> : <Loading />;
   const s = d.stats, l = d.ledger;
   return <><section className="panel"><dl className="facts">{[["Players", s.users], ["Active today", s.active_day], ["Returning this week", s.returning_week], ["Live matches", s.live], ["Finished today", s.finished_day], ["Open games", s.open_games], ["Open flags", s.flags]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{num(v)}</dd></div>)}</dl></section>
-    <section className="panel"><h2>Points ledger</h2>{l.ok ? <p className="up">Balanced. Every account matches its entries.</p> : <p className="problem">Out of balance: {l.mismatched} accounts do not match, total {l.total}. Stop and investigate.</p>}<p className="soft">{num(l.issued)} points issued, {num(l.fees)} collected in table fees.</p></section>
+    <section className="panel"><h2>Points ledger (not money)</h2>{l.ok ? <p className="up">Balanced. Every account matches its entries.</p> : <p className="problem">Out of balance: {l.mismatched} accounts do not match, total {l.total}. Stop and investigate.</p>}<p className="soft">{num(l.issued)} points issued, {num(l.fees)} collected in table fees.</p></section>
     <section className="panel"><h2>Admin actions</h2>{d.trail.length ? <ul className="list">{d.trail.map((t: any) => <li key={t.id}><span>{t.action} {t.target}<small>{t.detail}</small></span><small>{t.admin}<br />{when(t.at)}</small></li>)}</ul> : <p>None yet.</p>}</section></>;
 }
 const KINDS: Record<string, string> = { "same-device": "Same device", "same-network": "Same network", "one-sided-pair": "One-sided pair", "early-losses": "Repeated early losses", "robotic-timing": "Robotic timing" };
@@ -51,7 +51,7 @@ function Matches() {
   const [st, setSt] = useState("active"), { data, error, load } = useLoad(`admin/matches?status=${st}`), a = useAction(), [reason, setReason] = useState("");
   const go = (id: string, action: string, seat?: number) => a.run(async () => { await call("admin/matches", "POST", { id, action, seat, reason }); setReason(""); await load(); });
   return <><Filter all={["active", "finished", "cancelled"]} value={st} set={setSt} />{st === "active" && <label className="field">Reason for stepping in<input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} /></label>}<Problem text={error || a.error} />
-    {!data ? !error && <Loading /> : !data.matches.length ? <section className="panel"><p>No {st} matches.</p></section> : <section className="panel"><ul className="list">{data.matches.map((m: any) => <li key={m.id} style={{ flexWrap: "wrap" }}><span>{m.players.map((p: any) => p.name).join(", ")}<small>{m.kind}, {m.mode}, {num(m.stake)} stake, {when(m.created_at)}{m.end_reason && `, ended: ${m.end_reason}`}</small></span><span className="row"><Link className="btn small line" href={`/replay/${m.id}`}>Watch</Link>{st === "active" && (m.kind === "tournament" ? m.players.map((p: any) => <button key={p.seat} className="btn small" disabled={a.busy} onClick={() => go(m.id, "award", p.seat)}>Award to {p.name}</button>) : <button className="btn small red" disabled={a.busy} onClick={() => go(m.id, "cancel")}>Cancel and refund</button>)}</span></li>)}</ul></section>}</>;
+    {!data ? !error && <Loading /> : !data.matches.length ? <section className="panel"><p>No {st} matches.</p></section> : <section className="panel"><ul className="list">{data.matches.map((m: any) => <li key={m.id} style={{ flexWrap: "wrap" }}><span>{m.players.map((p: any) => p.name).join(", ")}<small>{m.kind}, {m.mode}, {money(m.stake, m.currency)} stake, {when(m.created_at)}{m.end_reason && `, ended: ${m.end_reason}`}</small></span><span className="row"><Link className="btn small line" href={`/replay/${m.id}`}>Watch</Link>{st === "active" && (m.kind === "tournament" ? m.players.map((p: any) => <button key={p.seat} className="btn small" disabled={a.busy} onClick={() => go(m.id, "award", p.seat)}>Award to {p.name}</button>) : <button className="btn small red" disabled={a.busy} onClick={() => go(m.id, "cancel")}>Cancel and refund</button>)}</span></li>)}</ul></section>}</>;
 }
 function Tournaments() {
   const { data, error, load } = useLoad("tournaments"), a = useAction(), [msg, setMsg] = useState("");

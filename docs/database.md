@@ -10,6 +10,8 @@ Migrations are plain SQL in `db/migrations`, applied once each by `npm run migra
 | matches, match_players, match_events | Match state, its 2 to 4 players and the full move log |
 | queue | No longer used. Drop it in a later migration, with matches.p0, p1, seen0, seen1, rating0, rating1, delta0, delta1 and code |
 | tournaments, tournament_players | Knockout events |
+| cash_settings, cash_profiles, agents | Cash stage and limits, wallet holders, counters |
+| deposits, withdrawals, cash_moves, cash_counts, office_entries | Every cash record. Finished ones are locked |
 | flags, audit_log | Anti-cheat findings and admin actions |
 | rate_limits | Counters for sign-in and similar actions |
 

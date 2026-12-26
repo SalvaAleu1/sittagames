@@ -16,4 +16,4 @@
 - A careful bot that imitates human timing will not be flagged by timing alone.
 - The content policy allows inline scripts, which Next.js needs for static pages.
 - There is no two-step login for admins. Use a long, unique password.
-- Before any real-money feature: legal clearance, identity and age checks, written payment-provider approval and an outside security review.
+- Real money has its own checklist in [cash.md](cash.md).

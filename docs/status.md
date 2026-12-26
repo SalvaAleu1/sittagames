@@ -18,9 +18,9 @@
 - Notifications when a scheduled game or tournament match starts
 - Load testing before a public launch
 
-## Not started, on purpose
+## Built and closed
 
-Real money: deposits, withdrawals, cash prizes. It needs legal clearance and written payment-provider approval first.
+Cash through agents, in test money. Real pounds need a licence: see [cash.md](cash.md) for the full list.
 
 ## Decisions
 
@@ -31,6 +31,8 @@ Real money: deposits, withdrawals, cash prizes. It needs legal clearance and wri
 | 2026-12-25 | Keep the brand separate from Sawa Group | Gambling links could affect payment partners later |
 | 2026-12-25 | Vercel, Neon and polling | One free deployment, tolerant of weak networks |
 | 2026-12-25 | Neon rather than Supabase | The Supabase account is at its limit of 2 free projects, and Neon keeps Sitta separate |
+| 2026-12-26 | Cash goes through agents at counters, with 10% from each pot and 10% on withdrawals | Same way players already use betting shops in South Sudan |
+| 2026-12-26 | Real money locked behind a licence; test money for training | Running unlicensed gaming is an offence for the owner and the agents |
 | 2026-12-26 | Scheduled games replace the "Find opponent" queue and friend codes | One list keeps a small community together instead of splitting it three ways |
 | 2026-12-26 | Winner takes the pot; a round ends when the first player is home | Clear for stakes, and keeps four-player rounds from dragging on |
 | 2026-12-26 | Only the first 5 rounds a day between a pair are rated | Unlimited rounds would otherwise let friends farm the leaderboard |

@@ -10,6 +10,8 @@ export async function call<T = any>(path: string, method: "GET" | "POST" | "DELE
   return data;
 }
 export const num = (n: number) => n.toLocaleString("en-GB");
+/** An amount with its unit. Test money always says so. */
+export const money = (n: number, cur: string = "points") => (cur === "points" ? `${num(n)} points` : `${cur === "TEST" ? "Test SSP" : "SSP"} ${n < 0 ? "−" : ""}${num(Math.abs(n))}`);
 export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${num(Math.abs(n))}`;
 export const when = (d: string | Date) => new Date(d).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export const safeNext = (n: string | null) => (n && /^\/(?![/\\])/.test(n) ? n : "/play");

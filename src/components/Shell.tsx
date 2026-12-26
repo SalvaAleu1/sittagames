@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { call, num, startsIn, when } from "@/lib/client";
+import { call, money, num, startsIn, when } from "@/lib/client";
 import { Mark } from "./Brand";
 
 export interface Me {
   user: null | { username: string; role: string; rating: number; ranked_games: number; wins: number; losses: number; balance: number; daily: boolean };
-  match?: { id: string; kind: string; status: string } | null; room?: { id: string; starts_at: string; stake: number; open: boolean } | null; tournament?: { id: string; name: string; starts_at: string; status: string } | null; dailyPoints?: number;
+  cash?: { stage: "TEST" | "SSP"; open: boolean; balance: number; agent: boolean; wallet: boolean };
+  match?: { id: string; kind: string; status: string } | null; room?: { id: string; starts_at: string; stake: number; currency: string; open: boolean } | null; tournament?: { id: string; name: string; starts_at: string; status: string } | null; dailyPoints?: number;
 }
 const Ctx = createContext<{ me: Me | null; error: string; refresh: () => Promise<void> }>({ me: null, error: "", refresh: async () => {} });
 export const useMe = () => useContext(Ctx);
@@ -19,7 +20,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => { try { setMe(await call("me")); setError(""); } catch (e: any) { setError(e.message); } }, []);
   const inGame = path.startsWith("/match/") || path === "/practice", inRoom = path.startsWith("/room/");
   useEffect(() => { refresh(); }, [refresh, path]);
-  const signedIn = !!me?.user;
+  const signedIn = !!me?.user, cash = me?.cash, hasWallet = !!cash && (cash.open || cash.wallet) && !cash.agent && me?.user?.role !== "admin";
+  const tabs = [...TABS.slice(0, 1), ...(cash?.agent ? [["/agent", "Counter"]] : me?.user?.role === "admin" ? [["/office", "Money"]] : hasWallet ? [["/wallet", "Wallet"]] : []), ["/tournaments", "Cups"], ...TABS.slice(2)];
   useEffect(() => {
     if (inGame || !signedIn) return;
     const t = setInterval(() => { if (!document.hidden) refresh(); }, 12000);
@@ -32,14 +34,14 @@ export function Shell({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ me, error, refresh }}>
       <header className="top">
         <Link href="/" className="brand" aria-label="Sitta home"><Mark /><span>Sitta</span></Link>
-        {me && (me.user ? <Link href="/me" className="points"><b>{num(me.user.balance)}</b> points</Link> : <Link href="/login" className="btn small ink">Log in</Link>)}
+        {me && (me.user ? <span className="row purse">{hasWallet && cash.wallet && <Link href="/wallet" className="points"><b>{money(cash.balance, cash.stage)}</b></Link>}<Link href="/me" className="points"><b>{num(me.user.balance)}</b> {hasWallet && cash.wallet ? "pts" : "points"}</Link></span> : <Link href="/login" className="btn small ink">Log in</Link>)}
       </header>
       {!inGame && m?.status === "active" && <Link href={`/match/${m.id}`} className="banner live">{m.kind === "tournament" ? "Your tournament match is ready." : "You are in a game."} <b>Go to game</b></Link>}
-      {!inGame && !inRoom && !m && me?.room && <Link href={`/room/${me.room.id}`} className={`banner ${me.room.open ? "live" : ""}`}>{me.room.open ? <>Your game&apos;s waiting room is open. <b>Go in</b></> : `Your ${num(me.room.stake)} point game starts ${startsIn(me.room.starts_at).toLowerCase()}`}</Link>}
+      {!inGame && !inRoom && !m && me?.room && <Link href={`/room/${me.room.id}`} className={`banner ${me.room.open ? "live" : ""}`}>{me.room.open ? <>Your game&apos;s waiting room is open. <b>Go in</b></> : `Your ${money(me.room.stake, me.room.currency)} game starts ${startsIn(me.room.starts_at).toLowerCase()}`}</Link>}
       {!inGame && !inRoom && !m && !me?.room?.open && me?.tournament && !path.startsWith("/tournaments/") && <Link href={`/tournaments/${me.tournament.id}`} className="banner">{me.tournament.status === "running" ? `${me.tournament.name} is running. Your next match will open here.` : `${me.tournament.name} starts ${when(me.tournament.starts_at)}`}</Link>}
       <main className={inGame ? "game" : ""}>{children}</main>
-      {!inGame && <footer><Link href="/rules">Rules</Link><Link href="/fair-dice">Fair dice</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
-      {signedIn && !inGame && <nav className="tabs" aria-label="Main">{TABS.map(([h, t]) => <Link key={h} href={h} aria-current={path.startsWith(h) ? "page" : undefined}>{t}</Link>)}</nav>}
+      {!inGame && <footer><Link href="/rules">Rules</Link>{cash?.open && <Link href="/counters">Counters</Link>}<Link href="/fair-dice">Fair dice</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link>{me?.user?.role === "admin" && <Link href="/admin">Admin</Link>}</footer>}
+      {signedIn && !inGame && <nav className="tabs" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Main">{tabs.map(([h, t]) => <Link key={h} href={h} aria-current={path.startsWith(h) ? "page" : undefined}>{t}</Link>)}</nav>}
     </Ctx.Provider>
   );
 }

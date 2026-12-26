@@ -4,7 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loading, Problem, useAction, useMe } from "@/components/Shell";
 import { PawnPic } from "@/components/Seats";
-import { call, MODES, num, startsIn, when } from "@/lib/client";
+import { call, MODES, money, num, startsIn, when } from "@/lib/client";
 import { prizeFor } from "@/lib/rules";
 import type { RoomView } from "@/lib/server/rooms";
 
@@ -36,23 +36,24 @@ export default function Room() {
   const act = (action: string) => a.run(async () => { take(await call(`rooms/${id}`, "POST", { action })); refresh(); });
   const opens = Math.max(0, r.opensInMs - (now - got)), kick = r.kickoffInMs === null ? null : Math.max(0, r.kickoffInMs - (now - got));
   const mine = r.members.find((m) => m.me), ready = r.members.filter((m) => m.ready).length, closed = r.status === "closed", playing = r.status === "playing", free = r.seats - r.members.length, need = r.min - ready;
-  const share = () => { const link = `${location.origin}/room/${id}`; return { link, text: `Play ludo with me on Sitta. ${r.stake ? `${num(r.stake)} points a round` : "Friendly game"}, ${opens ? `starting ${when(r.startsAt)}` : "starting now"}: ${link}` }; };
+  const share = () => { const link = `${location.origin}/room/${id}`; return { link, text: `Play ludo with me on Sitta. ${r.stake ? `${money(r.stake, r.currency)} a round` : "Friendly game"}, ${opens ? `starting ${when(r.startsAt)}` : "starting now"}: ${link}` }; };
   return (
     <div className="narrow" style={{ display: "grid", gap: "1rem" }}>
       <section className="panel">
-        <h1>{r.stake ? `${num(r.stake)} points a round` : "Friendly game"}</h1>
-        <p className="soft">{r.stake > 0 && `Winner gets up to ${num(prizeFor(r.stake, r.seats))}. `}{MODES[r.mode].name} game for {r.seats} players{r.min < r.seats ? `, can start with ${r.min}` : ""}.{r.private && " Only people with the link can find it."}</p>
+        <h1>{r.stake ? `${money(r.stake, r.currency)} a round` : "Friendly game"}</h1>
+        {r.currency === "TEST" && <p className="testing">Test money. It is not real and cannot be paid out.</p>}
+        <p className="soft">{r.stake > 0 && `Winner gets up to ${money(prizeFor(r.stake, r.seats), r.currency)}, after the 10% fee. `}{MODES[r.mode].name} game for {r.seats} players{r.min < r.seats ? `, can start with ${r.min}` : ""}.{r.private && " Only people with the link can find it."}</p>
         {closed ? <><h2>This game has closed</h2><Link className="btn red" href="/play">Find another game</Link></>
           : playing ? <p role="status"><b>Round {r.round} is being played.</b> {mine ? "You can play the next one." : "You can join when it ends."}</p>
           : opens > 0 ? <div><p>Waiting room opens {startsIn(r.startsAt).toLowerCase()}</p><p className="timer" role="timer">{span(opens)}</p></div>
           : kick !== null ? <div role="status"><p>Round {r.round + 1} starts in</p><p className="timer">{Math.ceil(kick / 1000)}</p></div>
           : <p role="status"><b>{ready === 0 ? "The waiting room is open." : need > 0 ? `${need} more ${need === 1 ? "player" : "players"} must be ready to start.` : "Enough players are ready."}</b>{r.round > 0 && ` ${r.round} ${r.round === 1 ? "round" : "rounds"} played so far.`}</p>}
-        <Problem text={a.error || error} />
+        <Problem text={a.error || error} />{/wallet/i.test(a.error) && <Link href="/wallet">Open my wallet</Link>}
         {!closed && (!me?.user ? <Link className="btn red big" href={`/signup?next=/room/${id}`}>Create account to join</Link>
           : !mine ? <button className="btn red big" disabled={a.busy || playing || free <= 0} onClick={() => act("join")}>{playing ? "Round in progress" : free <= 0 ? "Game is full" : "Take a seat"}</button>
           : playing ? null
           : opens > 0 ? <p className="up">You have a seat. Come back at the start time. Your stake is only taken when a round starts.</p>
-          : <>{mine.ready ? <button className="btn line" disabled={a.busy} onClick={() => act("unready")}>Not ready</button> : <button className="btn red big" disabled={a.busy} onClick={() => act("ready")}>{r.stake ? `Ready, stake ${num(r.stake)}` : "Ready"}</button>}
+          : <>{mine.ready ? <button className="btn line" disabled={a.busy} onClick={() => act("unready")}>Not ready</button> : <button className="btn red big" disabled={a.busy} onClick={() => act("ready")}>{r.stake ? `Ready, stake ${r.currency === "points" ? num(r.stake) : money(r.stake, r.currency)}` : "Ready"}</button>}
             {mine.ready && kick === null && need <= 0 && <button className="btn red big" disabled={a.busy} onClick={() => act("start")}>Start with {ready} players</button>}</>)}
       </section>
       {!closed && <section className="panel"><h2>Players</h2>

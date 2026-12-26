@@ -1,6 +1,6 @@
 # Requirements
 
-Scope: stages 1 to 3, points only. There is no real money anywhere in the system.
+Points games are open. Cash through agents is built and closed by default: see [cash.md](cash.md).
 
 | Area | Requirement | Accepted when |
 | --- | --- | --- |

@@ -12,6 +12,7 @@ Browser ── /api/* ── src/lib/server/* ── Postgres
 - `src/lib/server/rooms.ts`: scheduled games, waiting rooms and rounds. Kickoff locks the room, then the players, then their accounts, so many phones asking at once start exactly one round.
 - `src/lib/server/tournaments.ts`: a step function that is safe to call at any time and by anyone.
 - `src/lib/server/ledger.ts`: the only code that changes points.
+- `src/lib/server/cash.ts`: wallets, codes, agents, head office and reports.
 - `src/lib/server/anticheat.ts`: runs after each ranked match.
 
 ## Decisions
