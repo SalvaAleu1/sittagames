@@ -52,7 +52,7 @@ export async function signUp(username: string, password: string, o: Origin) {
     const token = await tx(async (db) => {
       const u = await one("INSERT INTO users (username,password_hash,recovery_hash) VALUES ($1,$2,$3) RETURNING id", [username, ph, rh], db);
       await db.query("INSERT INTO accounts (id,user_id) VALUES ($1,$2)", [userAccount(u.id), u.id]);
-      await post(db, { kind: "welcome", ref: `welcome:${u.id}`, memo: "Welcome points", legs: [[ISSUE, -WELCOME_POINTS], [userAccount(u.id), WELCOME_POINTS]] });
+      await post(db, { kind: "welcome", ref: `welcome:${u.id}`, memo: "Welcome coins", legs: [[ISSUE, -WELCOME_POINTS], [userAccount(u.id), WELCOME_POINTS]] });
       return openSession(db, u.id, o);
     });
     return { token, recovery };

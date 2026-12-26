@@ -2,6 +2,8 @@
 
 Migrations are plain SQL in `db/migrations`, applied once each by `npm run migrate`, and automatically in production builds.
 
+`users.score` and `match_players.score` are points earned by playing. The currency `points` in `accounts`, `rooms` and `matches` is what players see as coins.
+
 | Table | Purpose |
 | --- | --- |
 | users, sessions, user_devices | Accounts, hashed session tokens, devices used |

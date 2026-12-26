@@ -22,14 +22,14 @@ export default function Tournament() {
         {t.status === "open" && <p className="soft">{d.players.length} of {t.max_players} places taken. Prizes grow as players enter. {MODES[t.mode as "quick"].name} games, knockout, at least {t.min_players} players.</p>}
         <Problem text={a.error} />
         {myMatch ? <Link className="btn red big" href={`/match/${myMatch.id}`}>Play your match</Link>
-          : t.status === "open" && !started ? (!me?.user ? <Link className="btn red big" href={`/login?next=/tournaments/${id}`}>Log in to enter</Link> : mine ? <><p className="up" style={{ whiteSpace: "normal" }}>You are in. Be here when it starts: each match begins straight away.</p><button className="btn line" disabled={a.busy} onClick={() => act("DELETE")}>Leave tournament</button></> : <button className="btn red big" disabled={a.busy} onClick={() => act("POST")}>{t.entry ? `Enter for ${num(t.entry)} points` : "Enter"}</button>)
+          : t.status === "open" && !started ? (!me?.user ? <Link className="btn red big" href={`/login?next=/tournaments/${id}`}>Log in to enter</Link> : mine ? <><p className="up" style={{ whiteSpace: "normal" }}>You are in. Be here when it starts: each match begins straight away.</p><button className="btn line" disabled={a.busy} onClick={() => act("DELETE")}>Leave tournament</button></> : <button className="btn red big" disabled={a.busy} onClick={() => act("POST")}>{t.entry ? `Enter for ${num(t.entry)} coins` : "Enter"}</button>)
           : mine && t.status === "running" ? <p><b>{mine.out_round === null ? "You are through. Stay here for your next match." : "You are out. Thanks for playing."}</b></p> : null}
-        {mine?.prize > 0 && <p className="up">You won {num(mine.prize)} points.</p>}
+        {mine?.prize > 0 && <p className="up">You won {num(mine.prize)} coins.</p>}
       </section>
       {rounds.length > 0 && <section className="panel"><h2>Bracket</h2><div className="bracket">{rounds.map((r) => <div key={r}><h3>{roundName(r)}</h3>{d.matches.filter((m: any) => m.round === r).map((m: any) => {
         const body = [m.a, m.b].map((n: string, i: number) => <span key={i} className={m.winner_seat !== null && m.winner_seat !== i ? "lost" : ""}>{n}</span>);
         return m.status === "finished" && me?.user ? <Link key={m.id} className={`bout ${m.mine ? "mine" : ""}`} href={`/replay/${m.id}`}>{body}</Link> : <div key={m.id} className={`bout ${m.mine ? "mine" : ""}`}>{body}</div>; })}</div>)}</div></section>}
-      <section className="panel"><h2>Players</h2>{d.players.length ? <ul className="list">{d.players.map((p: any) => <li key={p.username}><span>{p.username}{p.me && " (you)"}</span><span className="soft">{p.prize ? `${num(p.prize)} points` : p.rating}</span></li>)}</ul> : <p>Nobody has entered yet. Be the first.</p>}</section>
+      <section className="panel"><h2>Players</h2>{d.players.length ? <ul className="list">{d.players.map((p: any) => <li key={p.username}><span>{p.username}{p.me && " (you)"}</span><span className="soft">{p.prize ? `${num(p.prize)} coins` : p.rating}</span></li>)}</ul> : <p>Nobody has entered yet. Be the first.</p>}</section>
     </>
   );
 }

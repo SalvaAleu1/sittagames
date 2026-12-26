@@ -6,7 +6,7 @@ import { call, money, num, startsIn, when } from "@/lib/client";
 import { Mark } from "./Brand";
 
 export interface Me {
-  user: null | { username: string; role: string; rating: number; ranked_games: number; wins: number; losses: number; balance: number; daily: boolean };
+  user: null | { username: string; role: string; rating: number; ranked_games: number; wins: number; losses: number; score: number; balance: number; daily: boolean };
   cash?: { stage: "TEST" | "SSP"; open: boolean; balance: number; agent: boolean; wallet: boolean };
   match?: { id: string; kind: string; status: string } | null; room?: { id: string; starts_at: string; stake: number; currency: string; open: boolean } | null; tournament?: { id: string; name: string; starts_at: string; status: string } | null; dailyPoints?: number;
 }
@@ -34,7 +34,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ me, error, refresh }}>
       <header className="top">
         <Link href="/" className="brand" aria-label="Sitta home"><Mark /><span>Sitta</span></Link>
-        {me && (me.user ? <span className="row purse">{hasWallet && cash.wallet && <Link href="/wallet" className="points"><b>{money(cash.balance, cash.stage)}</b></Link>}<Link href="/me" className="points"><b>{num(me.user.balance)}</b> {hasWallet && cash.wallet ? "pts" : "points"}</Link></span> : <Link href="/login" className="btn small ink">Log in</Link>)}
+        {me && (me.user ? <span className="row purse">{hasWallet && cash.wallet && <Link href="/wallet" className="points"><b>{money(cash.balance, cash.stage)}</b></Link>}<Link href="/me" className="points"><b>{num(me.user.balance)}</b> coins</Link></span> : <Link href="/login" className="btn small ink">Log in</Link>)}
       </header>
       {!inGame && m?.status === "active" && <Link href={`/match/${m.id}`} className="banner live">{m.kind === "tournament" ? "Your tournament match is ready." : "You are in a game."} <b>Go to game</b></Link>}
       {!inGame && !inRoom && !m && me?.room && <Link href={`/room/${me.room.id}`} className={`banner ${me.room.open ? "live" : ""}`}>{me.room.open ? <>Your game&apos;s waiting room is open. <b>Go in</b></> : `Your ${money(me.room.stake, me.room.currency)} game starts ${startsIn(me.room.starts_at).toLowerCase()}`}</Link>}

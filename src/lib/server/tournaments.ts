@@ -70,7 +70,7 @@ async function pairRound(db: PoolClient, t: Tournament, round: number) {
   const groups = new Map<number, string[]>();
   for (const p of alive) { const k = p.position >> round; groups.set(k, [...(groups.get(k) ?? []), p.user_id]); }
   for (const g of groups.values()) if (g.length === 2)
-    await createMatch(db, { kind: "tournament", mode: t.mode, players: g, rated: true, tournamentId: t.id, round });
+    await createMatch(db, { kind: "tournament", mode: t.mode, players: g, rated: true, counted: true, tournamentId: t.id, round });
   await db.query("UPDATE tournaments SET round=$2 WHERE id=$1", [t.id, round]);
 }
 

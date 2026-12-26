@@ -1,7 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { HOME, LAST_TRACK, isSafeSquare, trackSquare, type Seat } from "@/lib/engine";
+import { HOME, LAST_TRACK, isSafeSquare, ranking, trackSquare, type GameState, type Seat } from "@/lib/engine";
+import { num } from "@/lib/client";
 import { DieFace } from "./Brand";
+
+export const PLACE: Record<number, string> = { 1: "1st", 2: "2nd", 3: "3rd", 4: "4th" };
+export const Medal = () => <svg viewBox="0 0 24 24" className="medal" aria-hidden="true"><path d="M6 1h5l1.500 6L10 10zM18 1h-5l-1.500 6L14 10z" fill="#d32c1c" /><circle cx="12" cy="15.500" r="7.200" fill="#f5b81c" stroke="#9a6a00" /><path d="M12 11.300l1.250 2.600 2.850.4-2.050 2 .48 2.850L12 17.800l-2.530 1.350.48-2.850-2.050-2 2.850-.4z" fill="#fff3c4" /></svg>;
+/** Where everyone stands now. */
+export const Standings = ({ state, names }: { state: GameState; names: string[] }) => <ol className="standings">{ranking(state).map((s, i) => <li key={s}><b>{PLACE[i + 1]}</b><svg viewBox="-.42 -.56 .84 1.05" aria-hidden="true"><Pawn corner={state.corners[s]} /></svg><span>{names[s]}{state.out[s] ? ", left" : state.places.includes(s) && state.tokens[s].every((p) => p === HOME) ? ", home" : ""}</span><span className="score"><Medal />{num(state.scores[s])}</span></li>)}</ol>;
 
 /** Grid cells of the 52-square track, clockwise from the bottom-left (green) start square. */
 const PATH: [number, number][] = [];
@@ -34,7 +40,7 @@ export const Pawn = ({ corner }: { corner: number }) => (
   </g>
 );
 
-export interface PlayerInfo { name: string; rating?: number; note?: string; out?: boolean }
+export interface PlayerInfo { name: string; rating?: number; note?: string; out?: boolean; score?: number; place?: number }
 export interface TableProps {
   corners: number[]; tokens: number[][]; view: Seat; players: PlayerInfo[]; turn: Seat | null; dice: number[]; rolling: Seat | null;
   legal?: number[]; onMove?: (token: number) => void; canRoll?: boolean; onRoll?: () => void; clock?: { ms: number; total: number; key: string } | null; note?: string;
@@ -56,7 +62,7 @@ export function Table({ corners, tokens, view, players, turn, dice, rolling, leg
     return (
       <div key={screen} className={`seat p${screen} c${corners[s]} ${turn === s ? "on" : ""} ${p.out ? "gone" : ""}`}>
         <Die value={dice[s] ?? 6} rolling={rolling === s} disabled={!me || !canRoll} onRoll={me ? onRoll : undefined} active={turn === s} />
-        <div className="who"><b>{p.name}</b><span className={p.note ? "away" : ""}>{p.out ? "Left" : p.note ?? p.rating ?? ""}</span></div>
+        <div className="who"><b>{p.name}</b>{p.score !== undefined && <span className="score"><Medal />{num(p.score)}</span>}{(p.out || p.place || p.note) && <span className={p.place && !p.out ? "place" : "away"}>{p.out ? "Left" : p.place ? PLACE[p.place] : p.note}</span>}</div>
         <div className="clock">{turn === s && clock && <i key={clock.key} style={{ animationDuration: `${clock.total}ms`, animationDelay: `${clock.ms - clock.total}ms` }} />}</div>
       </div>
     );

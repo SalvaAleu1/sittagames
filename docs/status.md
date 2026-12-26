@@ -7,6 +7,7 @@
 - Stage 3: anti-cheat flags, replays, dice check, admin panel, action log
 - Brand, icons and installable web app
 - 26 December 2026: classic four-colour board with pawns; games for 2, 3 or 4 players; scheduled games with waiting rooms, free stakes and unlimited rounds
+- 26 December 2026: offline-style points, places and current ranking, blue game table with white dice
 
 ## Outstanding
 
@@ -31,9 +32,11 @@ Cash through agents, in test money. Real pounds need a licence: see [cash.md](ca
 | 2026-12-25 | Keep the brand separate from Sawa Group | Gambling links could affect payment partners later |
 | 2026-12-25 | Vercel, Neon and polling | One free deployment, tolerant of weak networks |
 | 2026-12-25 | Neon rather than Supabase | The Supabase account is at its limit of 2 free projects, and Neon keeps Sitta separate |
+| 2026-12-26 | Points work as in offline ludo apps; the free stake currency is now called coins | "Points" meant two things. The database still calls the free currency `points` |
+| 2026-12-26 | Play on for places after the first player is home, replacing the early end | That is how people play offline |
 | 2026-12-26 | Cash goes through agents at counters, with 10% from each pot and 10% on withdrawals | Same way players already use betting shops in South Sudan |
 | 2026-12-26 | Real money locked behind a licence; test money for training | Running unlicensed gaming is an offence for the owner and the agents |
 | 2026-12-26 | Scheduled games replace the "Find opponent" queue and friend codes | One list keeps a small community together instead of splitting it three ways |
-| 2026-12-26 | Winner takes the pot; a round ends when the first player is home | Clear for stakes, and keeps four-player rounds from dragging on |
+| 2026-12-26 | Winner takes the pot | Clear for stakes |
 | 2026-12-26 | Only the first 5 rounds a day between a pair are rated | Unlimited rounds would otherwise let friends farm the leaderboard |
 | 2026-12-25 | No house bots in ranked play | Trust. The practice computer is clearly labelled |

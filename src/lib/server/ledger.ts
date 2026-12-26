@@ -35,7 +35,7 @@ export async function post(
     try {
       acc = await one("UPDATE accounts SET balance = balance + $2 WHERE id = $1 AND currency = $3 RETURNING balance", [account, amount, t.currency ?? "points"], db);
     } catch (e: any) {
-      if (e?.constraint === "accounts_not_negative") throw new AppError(409, t.currency && t.currency !== "points" ? "Not enough money in the account." : "Not enough points.", "points");
+      if (e?.constraint === "accounts_not_negative") throw new AppError(409, t.currency && t.currency !== "points" ? "Not enough money in the account." : "Not enough coins.", "points");
       if (e?.constraint === "accounts_cash_held") throw new AppError(409, account.startsWith("hq:") ? "Head office does not hold that much cash." : "This counter does not hold enough cash.", "cash");
       throw e;
     }

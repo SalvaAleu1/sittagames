@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { applyMove, applyOut, applyRoll, forcedMove, newGame, suggestMove, upgradeEvent, upgradeState, type GameEvent, type GameState, type Mode, type Seat } from "../engine";
+import { applyMove, applyOut, applyRoll, forcedMove, isPlaying, newGame, ranking, suggestMove, upgradeEvent, upgradeState, type GameEvent, type GameState, type Mode, type Seat } from "../engine";
 import { FIRST_TURN_SECONDS, MAX_MISSED, TOURNAMENT_FIRST_TURN_SECONDS, TURN_SECONDS, feeFor, type Currency } from "../rules";
 import { inspectMatch } from "./anticheat";
 import { AppError, one, rows, tx, type Db } from "./db";
@@ -7,9 +7,9 @@ import { dieFor, firstSeat, hashSeed, newSeed } from "./dice";
 import { gameFees, matchEscrow, post, wallet } from "./ledger";
 import { afterTournamentMatch } from "./tournaments";
 
-export interface PlayerRow { seat: Seat; user_id: string; seen_at: Date; out_at: Date | null; rating: number | null; delta: number | null }
+export interface PlayerRow { seat: Seat; user_id: string; seen_at: Date; out_at: Date | null; rating: number | null; delta: number | null; place: number | null }
 export interface MatchRow {
-  id: string; kind: "room" | "tournament" | "ranked" | "friend"; mode: Mode; stake: number; fee: number; currency: Currency; rated: boolean;
+  id: string; kind: "room" | "tournament" | "ranked" | "friend"; mode: Mode; stake: number; fee: number; currency: Currency; rated: boolean; counted: boolean;
   status: "waiting" | "active" | "finished" | "cancelled"; state: GameState | null; seed: string; seed_hash: string; seq: number;
   turn_deadline: Date | null; turn_since: Date | null; winner_seat: Seat | null; end_reason: string | null;
   tournament_id: string | null; room_id: string | null; round: number | null; created_at: Date; finished_at: Date | null; players: PlayerRow[];
@@ -19,7 +19,7 @@ const AWAY_MS = 60000;
 
 async function withPlayers(m: MatchRow | undefined, db?: Db) {
   if (!m) return undefined;
-  m.players = await rows<PlayerRow>("SELECT seat,user_id,seen_at,out_at,rating,delta FROM match_players WHERE match_id=$1 ORDER BY seat", [m.id], db);
+  m.players = await rows<PlayerRow>("SELECT seat,user_id,seen_at,out_at,rating,delta,place FROM match_players WHERE match_id=$1 ORDER BY seat", [m.id], db);
   if (m.state) m.state = upgradeState(m.state);
   return m;
 }
@@ -27,13 +27,13 @@ const lock = async (db: PoolClient, id: string) => withPlayers(await one<MatchRo
 export const seatOf = (m: MatchRow, userId: string): Seat | null => m.players.find((p) => p.user_id === userId)?.seat ?? null;
 
 /** `players` is the turn order. */
-export async function createMatch(db: PoolClient, m: { kind: "room" | "tournament"; mode: Mode; players: string[]; stake?: number; currency?: Currency; rated: boolean; tournamentId?: string; roomId?: string; round: number }) {
+export async function createMatch(db: PoolClient, m: { kind: "room" | "tournament"; mode: Mode; players: string[]; stake?: number; currency?: Currency; rated: boolean; counted: boolean; tournamentId?: string; roomId?: string; round: number }) {
   const cur = m.currency ?? "points", seed = newSeed(), stake = m.stake ?? 0, n = m.players.length;
   const secs = m.kind === "tournament" ? TOURNAMENT_FIRST_TURN_SECONDS : FIRST_TURN_SECONDS;
-  const row = await one<{ id: string }>(`INSERT INTO matches (kind,mode,stake,fee,rated,status,state,seed,seed_hash,turn_deadline,turn_since,tournament_id,room_id,round,currency)
-    VALUES ($1,$2,$3,$4,$5,'active',$6,$7,$8,$9,now(),$10,$11,$12,$13) RETURNING id`,
+  const row = await one<{ id: string }>(`INSERT INTO matches (kind,mode,stake,fee,rated,status,state,seed,seed_hash,turn_deadline,turn_since,tournament_id,room_id,round,currency,counted)
+    VALUES ($1,$2,$3,$4,$5,'active',$6,$7,$8,$9,now(),$10,$11,$12,$13,$14) RETURNING id`,
     [m.kind, m.mode, stake, feeFor(stake, n), m.rated, newGame(m.mode, n, firstSeat(seed, n)), seed, hashSeed(seed),
-      new Date(Date.now() + secs * 1000), m.tournamentId ?? null, m.roomId ?? null, m.round, cur], db);
+      new Date(Date.now() + secs * 1000), m.tournamentId ?? null, m.roomId ?? null, m.round, cur, m.counted], db);
   const id = row!.id;
   for (let seat = 0; seat < n; seat++) await db.query("INSERT INTO match_players (match_id,seat,user_id) VALUES ($1,$2,$3)", [id, seat, m.players[seat]]);
   if (stake) await post(db, { kind: "stake", ref: `stake:${id}`, memo: "Stake", currency: cur,
@@ -62,13 +62,34 @@ async function reopenRoom(db: PoolClient, m: MatchRow) {
   await db.query("UPDATE room_members SET ready=false, seen_at=now() WHERE room_id=$1", [m.room_id]);
 }
 
+/** Pays the pot to the first player home, straight away, even while the others play on. Posting twice does nothing. */
+async function payWinner(db: PoolClient, m: MatchRow, winner: Seat) {
+  if (!m.stake) return;
+  const pot = m.stake * m.players.length;
+  await post(db, { kind: "prize", ref: `settle:${m.id}`, memo: "Won", currency: m.currency,
+    legs: [[matchEscrow(m.id), -pot], [wallet(m.currency, m.players[winner].user_id), pot - m.fee], [gameFees(m.currency), m.fee]] });
+}
+/** A player who is home has a safe place and is free to go or to watch. */
+async function noteFinishers(db: PoolClient, m: MatchRow) {
+  for (const seat of m.state!.places) if (!m.players[seat].out_at) {
+    m.players[seat].out_at = new Date();
+    await db.query("UPDATE match_players SET out_at=now() WHERE match_id=$1 AND seat=$2", [m.id, seat]);
+  }
+  if (m.state!.places.length) await payWinner(db, m, m.state!.places[0]);
+}
 /** Settles points, rating and tournament place. Runs once per match, inside the caller's transaction. */
 async function finish(db: PoolClient, m: MatchRow, winner: Seat, reason: string) {
   m.status = "finished"; m.winner_seat = winner; m.end_reason = reason; m.finished_at = new Date(); m.turn_deadline = null;
-  const ids = m.players.map((p) => p.user_id), win = ids[winner], pot = m.stake * ids.length;
+  const ids = m.players.map((p) => p.user_id), win = ids[winner];
   const us = await rows("SELECT id,rating,ranked_games FROM users WHERE id = ANY($1) ORDER BY id FOR UPDATE", [ids], db);
-  if (m.stake) await post(db, { kind: "prize", ref: `settle:${m.id}`, memo: "Won", currency: m.currency,
-    legs: [[matchEscrow(m.id), -pot], [wallet(m.currency, win), pot - m.fee], [gameFees(m.currency), m.fee]] });
+  await payWinner(db, m, winner);
+  const order = [winner, ...ranking(m.state!).filter((s) => s !== winner)];
+  for (const p of m.players) {
+    const score = m.state!.scores[p.seat];
+    p.place = order.indexOf(p.seat) + 1;
+    await db.query("UPDATE match_players SET score=$3, place=$4 WHERE match_id=$1 AND seat=$2", [m.id, p.seat, score, p.place]);
+    await db.query("UPDATE users SET score=score+$2 WHERE id=$1", [p.user_id, score]);
+  }
   if (m.rated && m.kind !== "tournament") {
     // The winner is scored against each loser. Losers are not ranked against each other.
     const u = m.players.map((p) => us.find((x) => x.id === p.user_id));
@@ -103,14 +124,14 @@ async function cancel(db: PoolClient, m: MatchRow, reason: string) {
   await db.query("UPDATE matches SET status='cancelled', end_reason=$2, finished_at=now() WHERE id=$1", [m.id, reason]);
   await reopenRoom(db, m);
 }
-/** Removes one player. The others play on; the last one left wins. */
+/** Removes one player. The others play on; if nobody is home yet, the last one left wins. */
 async function drop(db: PoolClient, m: MatchRow, seat: Seat, why: "left" | "resigned", at = Date.now()) {
-  const turn = m.state!.turn, r = applyOut(m.state!, seat, why);
+  const turn = m.state!.turn, someoneHome = m.state!.places.length > 0, r = applyOut(m.state!, seat, why);
   m.state = r.state;
   await record(db, m, r.events, true, null);
   await db.query("UPDATE match_players SET out_at=now() WHERE match_id=$1 AND seat=$2", [m.id, seat]);
   m.players[seat].out_at = new Date();
-  if (r.state.winner !== null) return finish(db, m, r.state.winner, why);
+  if (r.state.winner !== null) return finish(db, m, r.state.winner, someoneHome ? "home" : why);
   if (turn === seat) nextClock(m, at);
   await save(db, m);
 }
@@ -139,7 +160,7 @@ async function expire(db: PoolClient, m: MatchRow) {
     s.missed[seat]++;
     if (s.missed[seat] >= MAX_MISSED) {
       const anyoneHere = m.players.some((p) => p.seat !== seat && !p.out_at && Date.now() - p.seen_at.getTime() <= AWAY_MS);
-      if (m.kind !== "tournament" && !anyoneHere) await cancel(db, m, "all-left");
+      if (m.kind !== "tournament" && !anyoneHere && !s.places.length) await cancel(db, m, "all-left");
       else await drop(db, m, seat, "left", next);
       continue;
     }
@@ -149,6 +170,7 @@ async function expire(db: PoolClient, m: MatchRow) {
     m.state = s;
     await record(db, m, events, true, null);
     if (s.winner !== null) { await finish(db, m, s.winner, "home"); return; }
+    await noteFinishers(db, m);
     nextClock(m, next);
   }
   if (changed && m.status === "active") await save(db, m);
@@ -196,20 +218,22 @@ export async function act(userId: string, id: string, a: { type: "roll" | "move"
     await record(db, m, r.events, false, think);
     await db.query("UPDATE match_players SET seen_at=now() WHERE match_id=$1 AND seat=$2", [m.id, seat]);
     if (r.state.winner !== null) await finish(db, m, r.state.winner, "home");
-    else { nextClock(m); await save(db, m); }
+    else { await noteFinishers(db, m); nextClock(m); await save(db, m); }
   });
 }
 export const resign = (userId: string, id: string) => change(id, async (db, m) => {
   const seat = mySeat(m, userId);
-  if (m.status === "active" && !m.state!.out[seat]) await drop(db, m, seat, "resigned");
+  if (m.status === "active" && isPlaying(m.state!, seat)) await drop(db, m, seat, "resigned");
 });
 export const adminCancel = (id: string) => change(id, async (db, m) => {
   if (m.kind === "tournament") throw new AppError(409, "Tournament matches need a winner. Award the match to a player instead.");
   if (m.status !== "active") throw new AppError(409, "This game has already ended.");
+  if (m.state!.places.length) throw new AppError(409, "A player is already home and has won. The game ends by itself.");
   await cancel(db, m, "admin");
 });
 export const adminAward = (id: string, seat: Seat) => change(id, async (db, m) => {
   if (m.status !== "active") throw new AppError(409, "This game has already ended.");
+  if (m.state!.places.length) throw new AppError(409, "A player is already home and has won. The game ends by itself.");
   if (!m.players[seat] || m.players[seat].out_at) throw new AppError(409, "That player is no longer in the game.");
   await finish(db, m, seat, "admin");
 });
@@ -240,7 +264,7 @@ export async function render(m: MatchRow, seat: Seat | null, since: number) {
     id: m.id, kind: m.kind, mode: m.mode, status: m.status, seat, stake: m.stake, currency: m.currency, prize: m.stake * m.players.length - m.fee, rated: m.rated,
     players: m.players.map((p) => {
       const u = us.find((x) => x.id === p.user_id);
-      return { username: u.username as string, rating: (p.rating ?? u.rating) as number, delta: p.delta, out: !!p.out_at,
+      return { username: u.username as string, rating: (p.rating ?? u.rating) as number, delta: p.delta, out: !!m.state?.out[p.seat], place: p.place, score: m.state?.scores[p.seat] ?? 0,
         away: !over && !p.out_at && p.seat !== seat && Date.now() - p.seen_at.getTime() > 12000 };
     }),
     state: m.state, seq: m.seq, events: events.map((e) => ({ seq: e.seq as number, auto: e.auto as boolean, ...upgradeEvent(e.data) })),

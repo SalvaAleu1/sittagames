@@ -27,4 +27,4 @@ Browser ── /api/* ── src/lib/server/* ── Postgres
 
 ## Capacity
 
-Each phone makes roughly 40 requests a minute while playing. A full four-player game averages about 440 rolls, so expect 25 to 40 minutes; a quick two-player game about 5. Free plans are enough for testing and a small community, not for a busy launch. Watch function invocations on Vercel and compute hours on Neon. If polling becomes the main cost, replace the polling loop in `match/[id]/page.tsx` with a socket service; the match logic does not change.
+Each phone makes roughly 40 requests a minute while playing. A full four-player game averages about 550 rolls to the last place, so expect 30 to 45 minutes; a quick two-player game about 5. Free plans are enough for testing and a small community, not for a busy launch. Watch function invocations on Vercel and compute hours on Neon. If polling becomes the main cost, replace the polling loop in `match/[id]/page.tsx` with a socket service; the match logic does not change.

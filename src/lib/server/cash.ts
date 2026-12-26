@@ -35,11 +35,11 @@ const profileOf = (id: string, db?: Db) => one<Profile>("SELECT * FROM cash_prof
 /** Staff handle the money, so they may not play with it. */
 async function notStaff(userId: string, db?: Db) {
   if (await one("SELECT 1 FROM users u LEFT JOIN agents a ON a.user_id=u.id AND a.status<>'removed' WHERE u.id=$1 AND (u.role='admin' OR a.user_id IS NOT NULL)", [userId], db))
-    throw new AppError(403, "Agent and admin accounts cannot hold or play for cash. Use points games.");
+    throw new AppError(403, "Agent and admin accounts cannot hold or play for cash. Use free games.");
 }
 async function mustBeOpen(cur: Currency | null, db?: Db) {
   const s = await settings(db);
-  if (!s.open || (cur && s.stage !== cur)) throw new AppError(409, "Cash games are closed at the moment. Points games are open.");
+  if (!s.open || (cur && s.stage !== cur)) throw new AppError(409, "Cash games are closed at the moment. Free games are open.");
   if (s.stage === "SSP" && s.licence_until! < new Date(Date.now() - 86400000)) throw new AppError(409, "Cash games are paused.");
   return s;
 }

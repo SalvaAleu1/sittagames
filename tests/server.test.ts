@@ -12,7 +12,7 @@ const T = await import("@/lib/server/tournaments");
 const L = await import("@/lib/server/ledger");
 const P = await import("@/lib/server/players");
 const { dieFor, hashSeed } = await import("@/lib/server/dice");
-const { legalMoves } = await import("@/lib/engine");
+const { legalMoves, pointsFor } = await import("@/lib/engine");
 
 let n = 0;
 async function player(device = crypto.randomUUID()) {
@@ -120,6 +120,7 @@ run("server", () => {
     expect(m.state.out[gone]).toBe(true);
     expect(await M.activeMatch(m.ids[gone])).toBeUndefined();
     m = await playOut(id);
+    expect(m.state.scores.length).toBe(3);
     expect(m.winner_seat).not.toBe(gone);
     expect(await bal({ id: m.ids[m.winner_seat] })).toBe(1000 - 50 + 135);
     expect((await R.viewRoom(room, ps[0])).status).toBe("open");
@@ -240,6 +241,45 @@ run("server", () => {
       const rolls = await rows("SELECT data FROM match_events WHERE match_id=$1 AND data->>'t'='roll' ORDER BY seq", [id]);
       rolls.forEach((r, i) => expect(r.data.die).toBe(dieFor(m.seed, i)));
     }
+  });
+
+  it("pays the winner at once, frees them, and lets the others play for 2nd place", async () => {
+    const ps = await Promise.all(Array.from({ length: 3 }, () => player())), { id, room } = await game(ps, 100);
+    let m = await get(id);
+    for (let i = 0; i < 9000 && m.status === "active" && !m.state.places.length; i++) {
+      await M.act(m.ids[m.state.turn], id, m.state.phase === "roll" ? { type: "roll", seq: m.seq } : { type: "move", token: legalMoves(m.state)[0], seq: m.seq });
+      m = await get(id);
+    }
+    const first = m.ids[m.state.places[0]], rest = m.ids.filter((x: string) => x !== first);
+    expect(m.status).toBe("active");
+    expect(await bal({ id: first })).toBe(1170);
+    expect(await M.activeMatch(first)).toBeUndefined();
+    await M.resign(first, id); // nothing to give up any more
+    await expect(M.adminCancel(id)).rejects.toThrow("already home");
+    await expect(M.adminAward(id, 0)).rejects.toThrow("already home");
+    await M.resign(rest[0], id);
+    m = await get(id);
+    expect(m).toMatchObject({ status: "finished", end_reason: "home" });
+    expect(m.ids[m.winner_seat]).toBe(first);
+    const pl = await rows("SELECT user_id,place,score FROM match_players WHERE match_id=$1 ORDER BY place", [id]);
+    expect(pl.map((p) => p.user_id)).toEqual([first, rest[1], rest[0]]);
+    expect(await Promise.all(rest.map((x: string) => bal({ id: x })))).toEqual([900, 900]);
+    const ev = await rows("SELECT data FROM match_events WHERE match_id=$1", [id]);
+    for (const p of pl) expect(p.score).toBe(ev.filter((e) => m.ids[e.data.seat] === p.user_id).reduce((n, e) => n + pointsFor(e.data), 0));
+    expect((await one("SELECT score FROM users WHERE id=$1", [first])).score).toBe(pl[0].score);
+    expect((await P.leaderboard("week", first)).find((x) => x.me)!.score).toBe(pl[0].score);
+    expect((await R.viewRoom(room, ps[0])).status).toBe("open");
+  });
+
+  it("finishes without refunds if everyone walks away after the winner is home", async () => {
+    const ps = await Promise.all(Array.from({ length: 3 }, () => player())), { id } = await game(ps, 100);
+    let m = await get(id);
+    while (!m.state.places.length) { await M.act(m.ids[m.state.turn], id, m.state.phase === "roll" ? { type: "roll", seq: m.seq } : { type: "move", token: legalMoves(m.state)[0], seq: m.seq }); m = await get(id); }
+    await rows("UPDATE matches SET turn_deadline=now()-interval '1 hour' WHERE id=$1", [id]);
+    await rows("UPDATE match_players SET seen_at=now()-interval '1 hour' WHERE match_id=$1", [id]);
+    await M.sweepMatches();
+    expect((await get(id)).status).toBe("finished");
+    expect((await Promise.all(ps.map(bal))).sort((a, b) => a - b)).toEqual([900, 900, 1170]);
   });
 
   it("plays a friendly game without points or rating", async () => {

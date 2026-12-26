@@ -35,7 +35,7 @@ const close = (db: Db, id: string) => db.query("UPDATE rooms SET status='closed'
 /** Checks the player may stake in this currency and can afford it. */
 async function needFunds(userId: string, stake: number, cur: Currency, db: Db) {
   if (cur !== "points") await canPlayCash(userId, cur, db);
-  const b = await balance(userId, cur, db), unit = cur === "points" ? "points" : cur === "SSP" ? "SSP" : "test SSP";
+  const b = await balance(userId, cur, db), unit = cur === "points" ? "coins" : cur === "SSP" ? "SSP" : "test SSP";
   if (b < stake) throw new AppError(409, `You need ${stake} ${unit} for this game and have ${b}.`, "points");
 }
 async function checkJoined(userId: string, db: Db) {
@@ -151,14 +151,15 @@ async function kickoff(id: string) {
     await db.query("UPDATE room_members SET ready=false WHERE room_id=$1 AND user_id <> ALL($2)", [id, players]);
     if (players.length < r.min_players) { await db.query("UPDATE rooms SET kickoff_at=NULL WHERE id=$1", [id]); return; }
     for (let i = players.length - 1; i > 0; i--) { const j = randomInt(i + 1); [players[i], players[j]] = [players[j], players[i]]; }
-    const matchId = await createMatch(db, { kind: "room", mode: r.mode, players, stake: r.stake, currency: r.currency, rated: r.stake > 0 && !(await tooFamiliar(players, db)), roomId: id, round: r.round + 1 });
+    const counted = !(await tooFamiliar(players, db));
+    const matchId = await createMatch(db, { kind: "room", mode: r.mode, players, stake: r.stake, currency: r.currency, counted, rated: counted && r.stake > 0, roomId: id, round: r.round + 1 });
     await db.query("UPDATE rooms SET status='playing', round=round+1, kickoff_at=NULL, match_id=$2 WHERE id=$1", [id, matchId]);
     await db.query("DELETE FROM room_members WHERE room_id=$1 AND user_id <> ALL($2) AND seen_at < now()-interval '1 minute'", [id, players]);
   });
 }
-/** Friends may play each other all day, but only the first few rounds count for rating. */
+/** Friends may play each other all day, but only the first few rounds count for leaderboards and rating. */
 const tooFamiliar = async (players: string[], db: Db) => !!(await one(`SELECT 1 FROM match_players a JOIN match_players b ON b.match_id=a.match_id AND a.user_id < b.user_id
-  JOIN matches m ON m.id=a.match_id WHERE a.user_id = ANY($1) AND b.user_id = ANY($1) AND m.rated AND m.kind<>'tournament' AND m.status<>'cancelled' AND m.created_at > now()-interval '24 hours'
+  JOIN matches m ON m.id=a.match_id WHERE a.user_id = ANY($1) AND b.user_id = ANY($1) AND m.counted AND m.kind<>'tournament' AND m.status<>'cancelled' AND m.created_at > now()-interval '24 hours'
   GROUP BY a.user_id, b.user_id HAVING count(*) >= ${RATED_PER_PAIR} LIMIT 1`, [players], db));
 
 export async function viewRoom(id: string, user: User | null) {

@@ -27,7 +27,13 @@ export interface GameState {
   sixes: number;
   rolls: number;
   missed: number[];
+  /** Players who left before finishing. */
   out: boolean[];
+  left: Seat[];
+  /** Finishing order, first to last. */
+  places: Seat[];
+  scores: number[];
+  /** Set when the game is over. Before that, places[0] is the player who is home first. */
   winner: Seat | null;
 }
 export type GameEvent =
@@ -39,6 +45,11 @@ export type GameEvent =
 /** Square on the shared 52-square track, or null when not on it. */
 export const trackSquare = (corner: number, pos: number): number | null =>
   pos < 0 || pos > LAST_TRACK ? null : (pos + corner * 13) % TRACK;
+/** Points, as in offline ludo: one a step, more for a capture and for each token home. */
+export const STEP_POINTS = 1;
+export const CAPTURE_POINTS = 20;
+export const HOME_POINTS = 50;
+export const pointsFor = (e: GameEvent) => (e.t !== "move" ? 0 : (e.from < 0 ? 0 : (e.to - e.from) * STEP_POINTS) + e.captured.length * CAPTURE_POINTS + (e.to === HOME ? HOME_POINTS : 0));
 export const isSafeSquare = (sq: number) => SAFE.has(sq);
 const square = (s: GameState, seat: Seat, pos: number) => trackSquare(s.corners[seat], pos);
 
@@ -48,11 +59,11 @@ export function newGame(mode: Mode, players: number, first: Seat): GameState {
   if (!CORNERS[players]) throw new Error("ludo needs 2, 3 or 4 players");
   return {
     corners: [...CORNERS[players]], tokens: startTokens(mode, players), turn: first, phase: "roll", die: null, sixes: 0, rolls: 0,
-    missed: Array(players).fill(0), out: Array(players).fill(false), winner: null,
+    missed: Array(players).fill(0), out: Array(players).fill(false), left: [], places: [], scores: Array(players).fill(0), winner: null,
   };
 }
-/** Matches stored before three and four player games existed have no corners or out list. */
-export const upgradeState = (s: any): GameState => (s.corners ? s : { ...s, corners: [0, 2], out: [false, false] });
+/** Fills in what older stored matches did not record. */
+export const upgradeState = (s: any): GameState => ({ corners: [0, 2], out: s.tokens.map(() => false), left: [], places: [], scores: s.tokens.map(() => 0), ...s });
 export const upgradeEvent = (e: any): GameEvent =>
   e.t === "move" ? { ...e, captured: e.captured.map((c: any) => (typeof c === "number" ? [1 - e.seat, c] : c)) } : e;
 
@@ -66,9 +77,23 @@ export function legalMoves(s: GameState): number[] {
   const die = s.die;
   return s.tokens[s.turn].flatMap((p, i) => (destination(p, die) === null ? [] : [i]));
 }
-const clone = (s: GameState): GameState => ({ ...s, tokens: s.tokens.map((r) => [...r]), missed: [...s.missed], out: [...s.out] });
+const clone = (s: GameState): GameState => ({ ...s, tokens: s.tokens.map((r) => [...r]), missed: [...s.missed], out: [...s.out], left: [...s.left], places: [...s.places], scores: [...s.scores] });
+export const isPlaying = (s: GameState, seat: Seat) => !s.out[seat] && !s.places.includes(seat);
+/** Ends the game once only one player is still on the way. That player takes the next place. */
+function closeIfOver(s: GameState) {
+  const still = s.tokens.flatMap((_, i) => (isPlaying(s, i) ? [i] : []));
+  if (still.length > 1) return false;
+  s.places.push(...still);
+  s.winner = s.places[0]; s.die = null;
+  return true;
+}
+/** Everyone in order: finished, then whoever is furthest along, then those who left. */
+export function ranking(s: GameState): Seat[] {
+  const steps = (i: Seat) => s.tokens[i].reduce((n, p) => n + p + 1, 0);
+  return [...s.places, ...s.tokens.map((_, i) => i).filter((i) => isPlaying(s, i)).sort((a, b) => steps(b) - steps(a) || s.scores[b] - s.scores[a]), ...[...s.left].reverse()];
+}
 function passTurn(s: GameState) {
-  do s.turn = (s.turn + 1) % s.tokens.length; while (s.out[s.turn]);
+  do s.turn = (s.turn + 1) % s.tokens.length; while (!isPlaying(s, s.turn));
   s.phase = "roll"; s.die = null; s.sixes = 0;
 }
 
@@ -109,23 +134,24 @@ export function applyMove(prev: GameState, token: number): { state: GameState; e
     });
   }
   const events: GameEvent[] = [{ t: "move", seat, token, from, to, captured }];
+  s.scores[seat] += pointsFor(events[0]);
   if (s.tokens[seat].every((p) => p === HOME)) {
-    s.winner = seat; s.die = null;
+    s.places.push(seat);
+    if (!closeIfOver(s)) passTurn(s); // the others play on for the next places
   } else if (die === 6 || captured.length > 0 || to === HOME) {
     s.phase = "roll"; s.die = null; // bonus roll
   } else passTurn(s);
   return { state: s, events };
 }
 
-/** Takes a player off the board. The last one left wins. */
+/** Takes a player off the board. If nobody is home yet, the last one left wins. */
 export function applyOut(prev: GameState, seat: Seat, why: "left" | "resigned"): { state: GameState; events: GameEvent[] } {
-  if (prev.winner !== null || prev.out[seat]) throw new Error("player is not in the game");
+  if (prev.winner !== null || !isPlaying(prev, seat)) throw new Error("player is not in the game");
   const s = clone(prev);
   s.out[seat] = true;
+  s.left.push(seat);
   s.tokens[seat] = s.tokens[seat].map(() => -1);
-  const left = s.out.flatMap((o, i) => (o ? [] : [i]));
-  if (left.length === 1) { s.winner = left[0]; s.die = null; }
-  else if (s.turn === seat) passTurn(s);
+  if (!closeIfOver(s) && s.turn === seat) passTurn(s);
   return { state: s, events: [{ t: "out", seat, why }] };
 }
 

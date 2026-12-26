@@ -24,10 +24,10 @@ function New() {
   return (
     <form className="panel narrow" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <h1>Schedule a game</h1>
-      {canCash && pick("Play for", [{ v: "points", t: "Points", s: "No money" }, { v: cash.stage, t: cash.stage === "SSP" ? "Cash" : "Test money", s: cash.stage === "SSP" ? "From your wallet" : "Not real" }], cur, (v) => { setCur(v); setStake(v === "points" ? "50" : "1000"); })}
+      {canCash && pick("Play for", [{ v: "points", t: "Coins", s: "Free" }, { v: cash.stage, t: cash.stage === "SSP" ? "Cash" : "Test money", s: cash.stage === "SSP" ? "From your wallet" : "Not real" }], cur, (v) => { setCur(v); setStake(v === "points" ? "50" : "1000"); })}
       {pick("Players", [2, 3, 4].map((v) => ({ v, t: String(v) })), seats, setSeats)}
       {seats > 2 && pick("Can start with", Array.from({ length: seats - 1 }, (_, i) => ({ v: i + 2, t: i + 2 === seats ? `All ${seats}` : `${i + 2} or more` })), low, setMin)}
-      <label className="field">Stake for each round<input inputMode="numeric" value={stake} onChange={(e) => setStake(e.target.value.replace(/\D/g, "").slice(0, 9))} /><small>{real ? `You have ${money(balance, cur)}.` : `In points. You have ${num(balance)}. Use 0 for a friendly game, or ${STAKE_MIN} and up.`}</small></label>
+      <label className="field">Stake for each round<input inputMode="numeric" value={stake} onChange={(e) => setStake(e.target.value.replace(/\D/g, "").slice(0, 9))} /><small>{real ? `You have ${money(balance, cur)}.` : `In coins. You have ${num(balance)}. Use 0 for a friendly game, or ${STAKE_MIN} and up.`}</small></label>
       <div className="row">{(real ? [500, 1000, 2000, 5000] : STAKE_IDEAS).filter((x) => x <= balance).map((x) => <button key={x} type="button" className="btn small line" onClick={() => setStake(String(x))}>{num(x)}</button>)}</div>
       {valid && n > 0 && <p className="soft">With {seats} players the winner gets {money(prizeFor(n, seats), cur)}. We keep {FEE_PERCENT}% of the pot, {money(n * seats - prizeFor(n, seats), cur)}.</p>}
       {pick("Starts", [{ v: 0, t: "Now" }, { v: 15, t: "15 min" }, { v: 60, t: "1 hour" }, { v: "pick", t: "Later" }], wait, setWait)}
@@ -35,7 +35,7 @@ function New() {
       {pick("Game length", (Object.keys(MODES) as Mode[]).map((m) => ({ v: m, t: MODES[m].name, s: MODES[m].about })), mode, setMode)}
       <label className="check"><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />Only people with the link can find this game</label>
       <Problem text={a.error} />
-      <button className="btn red big" disabled={a.busy || !valid || n > balance}>{valid && n > balance ? real ? "Not enough money" : "Not enough points" : wait === 0 ? "Open the waiting room" : "Schedule game"}</button>
+      <button className="btn red big" disabled={a.busy || !valid || n > balance}>{valid && n > balance ? real ? "Not enough money" : "Not enough coins" : wait === 0 ? "Open the waiting room" : "Schedule game"}</button>
     </form>
   );
 }

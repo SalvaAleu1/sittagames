@@ -21,7 +21,7 @@ export async function tick(force = false) {
 export async function me(user: User) {
   await tick().catch((e) => console.error("tick", e));
   const [u, match, next, room, cash] = await Promise.all([
-    one(`SELECT u.username,u.role,u.rating,u.ranked_games,u.wins,u.losses,a.balance,(u.bonus_on IS DISTINCT FROM ${today}) AS daily
+    one(`SELECT u.username,u.role,u.rating,u.ranked_games,u.wins,u.losses,u.score::int AS score,a.balance,(u.bonus_on IS DISTINCT FROM ${today}) AS daily
       FROM users u JOIN accounts a ON a.user_id=u.id WHERE u.id=$1`, [user.id]),
     activeMatch(user.id),
     one(`SELECT t.id,t.name,t.starts_at,t.status FROM tournaments t JOIN tournament_players p ON p.tournament_id=t.id
@@ -35,13 +35,13 @@ export async function me(user: User) {
 export async function claimDaily(user: User) {
   await tx(async (db) => {
     const r = await db.query(`UPDATE users SET bonus_on=${today} WHERE id=$1 AND bonus_on IS DISTINCT FROM ${today} RETURNING bonus_on::text`, [user.id]);
-    if (!r.rowCount) throw new AppError(409, "You have already collected today's points. Come back tomorrow.");
-    await post(db, { kind: "daily", ref: `daily:${user.id}:${r.rows[0].bonus_on}`, memo: "Daily points", legs: [[ISSUE, -DAILY_POINTS], [userAccount(user.id), DAILY_POINTS]] });
+    if (!r.rowCount) throw new AppError(409, "You have already collected today's coins. Come back tomorrow.");
+    await post(db, { kind: "daily", ref: `daily:${user.id}:${r.rows[0].bonus_on}`, memo: "Daily coins", legs: [[ISSUE, -DAILY_POINTS], [userAccount(user.id), DAILY_POINTS]] });
   });
 }
 export async function profile(user: User) {
   const [history, points] = await Promise.all([
-    rows(`SELECT m.id,m.kind,m.mode,m.stake,m.currency,m.fee,m.status,m.finished_at,(me.seat=m.winner_seat) AS won,me.delta,
+    rows(`SELECT m.id,m.kind,m.mode,m.stake,m.currency,m.fee,m.status,m.finished_at,(me.seat=m.winner_seat) AS won,me.delta,me.score,me.place,
         (SELECT string_agg(u.username, ', ' ORDER BY p.seat) FROM match_players p JOIN users u ON u.id=p.user_id WHERE p.match_id=m.id AND p.user_id<>$1) AS opponents
       FROM match_players me JOIN matches m ON m.id=me.match_id WHERE me.user_id=$1 AND m.status IN ('finished','cancelled') ORDER BY m.created_at DESC LIMIT 30`, [user.id]),
     rows(`SELECT e.id,t.kind,t.memo,e.amount,e.balance_after,t.created_at FROM ledger_entries e JOIN ledger_tx t ON t.id=e.tx_id
@@ -54,11 +54,11 @@ export async function leaderboard(board: "week" | "rating", userId?: string) {
     ? await rows(`SELECT id,username,rating,wins,ranked_games AS played, rank() OVER (ORDER BY rating DESC)::int AS place FROM users
         WHERE status='active' AND ranked_games >= ${MIN_GAMES_FOR_BOARD} ORDER BY rating DESC, username LIMIT 100`)
     : await rows(`WITH g AS (
-          SELECT p.user_id AS id, p.seat=m.winner_seat AS won FROM matches m JOIN match_players p ON p.match_id=m.id
-          WHERE m.status='finished' AND m.rated AND m.finished_at >= date_trunc('week', now() AT TIME ZONE 'Africa/Juba') AT TIME ZONE 'Africa/Juba')
-        SELECT u.id,u.username,u.rating,count(*) FILTER (WHERE won)::int AS wins,count(*)::int AS played,
-          rank() OVER (ORDER BY count(*) FILTER (WHERE won) DESC, count(*))::int AS place
-        FROM g JOIN users u ON u.id=g.id WHERE u.status='active' GROUP BY u.id HAVING count(*) FILTER (WHERE won) > 0 ORDER BY place, username LIMIT 100`);
+          SELECT p.user_id AS id, p.seat=m.winner_seat AS won, p.score FROM matches m JOIN match_players p ON p.match_id=m.id
+          WHERE m.status='finished' AND m.counted AND m.finished_at >= date_trunc('week', now() AT TIME ZONE 'Africa/Juba') AT TIME ZONE 'Africa/Juba')
+        SELECT u.id,u.username,u.rating,sum(g.score)::int AS score,count(*) FILTER (WHERE won)::int AS wins,count(*)::int AS played,
+          rank() OVER (ORDER BY sum(g.score) DESC)::int AS place
+        FROM g JOIN users u ON u.id=g.id WHERE u.status='active' GROUP BY u.id HAVING sum(g.score) > 0 ORDER BY place, username LIMIT 100`);
   return list.map(({ id, ...r }) => ({ ...r, me: id === userId }));
 }
 export async function listTournaments(userId?: string) {
@@ -121,7 +121,7 @@ export async function manageUser(admin: User, id: string, a: { action: "suspend"
   } else if (a.action === "points") {
     if (!a.amount || !a.reason || !a.key) throw new AppError(400, "Enter an amount and a reason.");
     const done = await tx((db) => post(db, { kind: "adjustment", ref: `adjust:${a.key}`, memo: `Admin: ${a.reason}`, by: admin.id, legs: [[ISSUE, -a.amount!], [userAccount(id), a.amount!]] }));
-    if (done) await log(admin, "Adjusted points", u.username, `${a.amount > 0 ? "+" : ""}${a.amount}: ${a.reason}`);
+    if (done) await log(admin, "Adjusted coins", u.username, `${a.amount > 0 ? "+" : ""}${a.amount}: ${a.reason}`);
   } else {
     if (u.role === "admin" && u.id !== admin.id) throw new AppError(409, "Admins must recover their own accounts.");
     const recovery = await resetRecovery(id);
